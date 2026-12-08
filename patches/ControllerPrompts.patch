@@ -1,0 +1,29 @@
+diff --git a/Game/Engine/Input/CoreInput.cs b/Game/Engine/Input/CoreInput.cs
+index dd4bc0b..a6cc36b 100644
+--- a/Game/Engine/Input/CoreInput.cs
++++ b/Game/Engine/Input/CoreInput.cs
+@@ -31,6 +31,3 @@ namespace CoreEngine
+         {
+-            // Store the previous states of the Xbox controllers.
+-            for (int i = 0; i < 4; i++)
+-                if (PrevGamepadState[i] != null)
+-                    PrevGamepadState[i] = GamepadState[i];
++            GamepadState.CopyTo(PrevGamepadState, 0);
+         }
+@@ -39,6 +36,7 @@ namespace CoreEngine
+         {
+-            GamepadState[0] = GamePad.GetState(PlayerIndex.One);
+-            GamepadState[1] = GamePad.GetState(PlayerIndex.Two);
+-            GamepadState[2] = GamePad.GetState(PlayerIndex.Three);
+-            GamepadState[3] = GamePad.GetState(PlayerIndex.Four);
++            for (int player = 0; player < GamepadState.Length; player++)
++                GamepadState[player] = GamePad.GetState((PlayerIndex)player);
++#if NET10_0
++            CloudberryKingdom.ControllerPrompts.Update(GamepadState, PrevGamepadState);
++#endif
+         }
+@@ -136,2 +134,2 @@ namespace CoreEngine
+     }
+-}
+\ No newline at end of file
++}

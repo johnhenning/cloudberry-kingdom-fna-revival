@@ -27,25 +27,38 @@ each piece works is in [`docs/TECHNICAL.md`](docs/TECHNICAL.md) (recommended rea
 
 ## .NET 10 desktop preview
 
-For the Windows preview, use Python 3.11+, PowerShell 7, the .NET 10 SDK,
-FFmpeg, the MonoGame Content Builder, and the Windows SDK. Keep the Revival
-tooling and your own clean checkout of Pwnee Studios' game in separate folders.
-The preview was tested with the game's
+For the Windows preview, use Git, Python 3.11+, PowerShell 7, the .NET 10 SDK,
+FFmpeg, the MonoGame Content Builder, and the Windows SDK. The Git submodules pin the game's
 [`2223d1c` revision](https://github.com/PwneeStudios/Cloudberry-Kingdom/tree/2223d1ce996567c2efbd2a35b400287e25f2e215)
-and [FNA 26.12](https://github.com/FNA-XNA/FNA/tree/26.12). Set up the sibling
-`FNA/` checkout with the 26.12 tag and its submodules. Extract matching
-[Windows native libraries](https://nightly.link/FNA-XNA/fnalibs-dailies/actions/artifacts/16034056229.zip)
-into the game's `build/fnalibs/`.
+and [FNA 26.12](https://github.com/FNA-XNA/FNA/tree/26.12).
+
+From a Git checkout of Revival, prepare the preview.
 
 ```powershell
-py -3 scripts/apply_desktop_preview.py ..\Cloudberry-Kingdom
-Set-Location ..\Cloudberry-Kingdom
+py -3 scripts/apply_desktop_preview.py
+```
+
+The script initializes both submodules, including FNA's dependencies, and
+applies the patches in the ignored `deps/desktop-game` worktree. Extract the
+[Windows native libraries](https://nightly.link/FNA-XNA/fnalibs-dailies/actions/artifacts/16034056229.zip)
+into `deps/desktop-game/build/fnalibs/`, then build.
+
+```powershell
+Set-Location deps/desktop-game
 pwsh build/build_release.ps1
 ```
+
+If you use a tooling ZIP or already have the game and FNA cloned as siblings,
+pass your clean game checkout as the script's argument.
 
 From `dist/CloudberryKingdom`, open `Start-CloudberryKingdom-Fullscreen.cmd`
 for fullscreen or `Start-CloudberryKingdom.cmd` for a windowed launch with
 startup logs. The game's Options menu can also change fullscreen.
+
+The preview uses the active controller to show Xbox, PlayStation, or Nintendo
+Switch button icons. Switch prompts follow the physical button positions used
+by FNA. For example, the bottom face button displays **B** on a Switch Pro
+Controller.
 
 To test **Online Co-op**, run `Start-Lobby-Server.cmd` and leave it running.
 The preview supports private rooms joined by code, a public lobby browser,
@@ -53,12 +66,13 @@ and a ready roster. For another computer on the LAN, run the lobby server
 with `--urls http://<host-LAN-IP>:5050` and set `CLOUDBERRY_LOBBY_URL` to
 that same URL before starting each game client. Networked levels are pending.
 
-On macOS, install the .NET 10 SDK and the Xcode Command Line Tools.
-Prepare your local game checkout with `apply_desktop_preview.py` and point the
-packager at the `BuiltContent` folder from your own build.
+On macOS, install the .NET 10 SDK and the Xcode Command Line Tools. Prepare
+the submodules and point the packager at the `BuiltContent` folder from your
+own build.
 
 ```bash
-python3 scripts/build-macos.py --game-repo ../Cloudberry-Kingdom \
+python3 scripts/apply_desktop_preview.py
+python3 scripts/build-macos.py --game-repo deps/desktop-game \
   --content /path/to/BuiltContent --output CloudberryKingdom-mac-arm64.zip
 ```
 
@@ -78,7 +92,8 @@ Pwnee Studios published Cloudberry Kingdom's full source **and assets** on their
 code and assets **cannot be redistributed** here. This repo therefore follows the same model
 PortMaster uses for commercial games: **you supply the game, we supply the tooling.**
 
-You will need to obtain the source yourself:
+The desktop preview fetches the pinned game revision from Pwnee Studios via
+a Git submodule. For the manual build workflow, clone it separately.
 
 ```bash
 git clone https://github.com/PwneeStudios/Cloudberry-Kingdom.git

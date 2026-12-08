@@ -5,5 +5,6 @@
   <ItemGroup>
     <ProjectReference Include="../Online/CloudberryKingdom.Online.csproj" />
     <Compile Include="Menus/TitleScreen/OnlineLobbyMenu.cs" />
+    <Compile Include="Engine/Input/ControllerPrompts.cs" />
   </ItemGroup>
 </Project>

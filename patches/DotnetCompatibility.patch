@@ -1,0 +1,49 @@
+diff --git a/Game/Engine/GameTools/CoreStorage.cs b/Game/Engine/GameTools/CoreStorage.cs
+index e338ef6..d5a7f84 100644
+--- a/Game/Engine/GameTools/CoreStorage.cs
++++ b/Game/Engine/GameTools/CoreStorage.cs
+@@ -525,7 +525,3 @@ namespace CloudberryKingdom
+ 			{
+-				if (Failed != null)
+-				{
+-					Fail();
+-				}
+-
++				Fail();
+ 				CloudberryKingdomGame.ShowError_LoadError();
+@@ -534,2 +530,2 @@ namespace CloudberryKingdom
+     }
+-}
+\ No newline at end of file
++}
+diff --git a/Game/Engine/Input/ButtonCheck.cs b/Game/Engine/Input/ButtonCheck.cs
+index 564009b..201a2dc 100644
+--- a/Game/Engine/Input/ButtonCheck.cs
++++ b/Game/Engine/Input/ButtonCheck.cs
+@@ -186,3 +186,2 @@ namespace CloudberryKingdom
+             Tools.Keyboard = Keyboard.GetState();
+-            if (Tools.PrevKeyboard == null) Tools.PrevKeyboard = Tools.Keyboard;
+ 
+@@ -872,2 +871,2 @@ if (
+     }
+-}
+\ No newline at end of file
++}
+diff --git a/Game/Objects/BaseClasses/ObjectBase.cs b/Game/Objects/BaseClasses/ObjectBase.cs
+index 76a871a..87dfd01 100644
+--- a/Game/Objects/BaseClasses/ObjectBase.cs
++++ b/Game/Objects/BaseClasses/ObjectBase.cs
+@@ -735,5 +735,5 @@ namespace CloudberryKingdom
+ 
+-            if (A.EditorCode1 == null) EditorCode1 = null; else EditorCode1 = string.Copy(A.EditorCode1);
+-            if (A.EditorCode2 == null) EditorCode2 = null; else EditorCode2 = string.Copy(A.EditorCode2);
+-            if (A.EditorCode3 == null) EditorCode3 = null; else EditorCode3 = string.Copy(A.EditorCode3);
++            EditorCode1 = A.EditorCode1;
++            EditorCode2 = A.EditorCode2;
++            EditorCode3 = A.EditorCode3;
+ 
+@@ -889,2 +889,2 @@ namespace CloudberryKingdom
+     }
+-}
+\ No newline at end of file
++}
