@@ -78,3 +78,45 @@ The relay adds TCP delivery delays, jitter or a connection cut. Its
 fixed-delay profiles are `baseline`, `rtt30`, `rtt60`, `rtt100`, `rtt150`
 and `rtt250`. The probe compares shared physics ticks and player positions.
 It does not emulate individual IP packet loss or validate native peers.
+
+### Measured results
+
+Two Linux game processes ran against a separate lobby service. Both used
+the software renderer and independent virtual controller inputs. Story and
+Free Play were both exercised. Frame comparisons use only ticks observed
+on both processes.
+
+| Measured relay RTT | Average simulation steps/s | Shared samples | Position mismatches |
+| ---: | ---: | ---: | ---: |
+| 0.4 ms | 60.0 | 203 | 0 |
+| 31.0 ms | 60.1 | 141 | 0 |
+| 61.3 ms | 59.8 | 196 | 0 |
+| 101.5 ms | 60.2 | 131 | 0 |
+| 151.5 ms | 60.0 | 91 | 0 |
+| 251.5 ms | 59.9 | 84 | 0 |
+
+A 450 ms delivery stall to the guest produced 174 more matching samples.
+Cutting the guest connection let it continue locally while the host kept
+ticking and removed its character after about three seconds.
+
+The host sent about 1.56–1.63 kB/s of gameplay payload in the fixed-delay
+runs. Guest upload was about 0.28–0.41 kB/s. These figures exclude protocol
+headers. The whole game process consumed about 2.1–2.2 CPU cores per
+instance, including the software renderer. An isolated networking CPU
+profile remains outstanding. The Windows, macOS and Linux archives were
+built separately. Native interoperability and physical controller
+validation remain open.
+
+### Remaining acceptance work
+
+Guest controls still take the round trip through the host. The client
+requires explicit restorable collision and controller state, prediction
+with acknowledged input replay, and interpolation of interpolable remote
+poses. The diagnostic checksum covers only a subset of gameplay state and
+cannot recover divergence. Snapshot deltas, state recovery, independent
+snapshot delivery, clock synchronization, mid-match rejoin and migration
+also remain open. The matrix covers two rendered game clients with
+asymmetric TCP delay. Packet loss and reordering, mixed local/remote
+players, long sessions, three and four rendered clients, and targeted
+death, respawn, platform and level-transition scenarios need separate
+verification.
