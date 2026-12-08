@@ -8,9 +8,9 @@ The original game runs on the long-dead **XNA Framework**, so it won't build or 
 modern machine as-is. This project migrates it to FNA (an actively-maintained,
 cross-platform XNA4 reimplementation) and rebuilds all of its content with an open toolchain.
 
-> **This repository contains NO game code or assets.** It ships only original build scripts,
-> unified-diff patches, and documentation. You **bring your own source** from Pwnee Studios'
-> own public repository. See [Legal / "Bring Your Own Source"](#legal--bring-your-own-source).
+> Revival tracks build tooling, patches, original extension code, documentation, and Git
+> submodule pointers. The game source and assets come directly from Pwnee Studios' repository
+> and are used in your local build. See [Legal / "Bring Your Own Source"](#legal--bring-your-own-source).
 
 ---
 
@@ -194,7 +194,7 @@ NOTICE.md              Attribution + what you may/may not redistribute
 
 ## Credits & thanks
 
-- **Pwnee Studios** — for making Cloudberry Kingdom and open-sourcing it.
+- **Pwnee Studios** — for making Cloudberry Kingdom and publishing its source and assets.
 - **[FNA](https://fna-xna.github.io/)** (flibitijibibo & contributors) — XNA reimplemented, beautifully.
 - **[PortMaster](https://portmaster.games/)** and the **Dust: An Elysian Tail** porter (JanTrueno) —
   the FNA-on-Mono handheld runtime pattern this project follows.
