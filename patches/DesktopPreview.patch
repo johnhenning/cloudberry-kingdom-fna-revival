@@ -1,0 +1,360 @@
+diff --git a/Game/Engine/GameTools/Prototypes.cs b/Game/Engine/GameTools/Prototypes.cs
+index 1fac260..1b54b83 100644
+--- a/Game/Engine/GameTools/Prototypes.cs
++++ b/Game/Engine/GameTools/Prototypes.cs
+@@ -22,3 +22,3 @@ namespace CloudberryKingdom
+             Tools.UseInvariantCulture();
+-            FileStream rstream = File.Open("Content\\Objects\\TigarBob.smo", FileMode.Open, FileAccess.Read, FileShare.None);
++            FileStream rstream = File.Open(Path.Combine("Content", "Objects", "TigarBob.smo"), FileMode.Open, FileAccess.Read, FileShare.None);
+             BinaryReader rreader = new BinaryReader(rstream, Encoding.UTF8);
+@@ -341,3 +341,3 @@ namespace CloudberryKingdom
+         {
+-            var path = "Objects\\SpriteHeroTemplate.smo";
++            var path = Path.Combine("Objects", "SpriteHeroTemplate.smo");
+             //var path = "Objects\\stickman.smo";
+@@ -390,9 +390,9 @@ namespace CloudberryKingdom
+         {
+-            Prototypes.CheckpointObj = Prototypes.LoadSimple(Path.Combine(Globals.ContentDirectory, "Objects\\FlyingCoin_v2.smo"));
++            Prototypes.CheckpointObj = Prototypes.LoadSimple(Path.Combine(Globals.ContentDirectory, "Objects", "FlyingCoin_v2.smo"));
+             
+-            Prototypes.ArrowObj = Prototypes.LoadSimple(Path.Combine(Globals.ContentDirectory, "Objects\\Arrow.smo"));
++            Prototypes.ArrowObj = Prototypes.LoadSimple(Path.Combine(Globals.ContentDirectory, "Objects", "Arrow.smo"));
+ 
+-            Prototypes.GhostBlockObj = Prototypes.LoadSimple(Path.Combine(Globals.ContentDirectory, "Objects\\GhostBlock.smo"));
++            Prototypes.GhostBlockObj = Prototypes.LoadSimple(Path.Combine(Globals.ContentDirectory, "Objects", "GhostBlock.smo"));
+ 
+-            Prototypes.FlyingBlobObj = new FlyingBlob(Path.Combine(Globals.ContentDirectory, "Objects\\Blob.smo"), Tools.EffectWad, Tools.TextureWad);
++            Prototypes.FlyingBlobObj = new FlyingBlob(Path.Combine(Globals.ContentDirectory, "Objects", "Blob.smo"), Tools.EffectWad, Tools.TextureWad);
+ 			Prototypes.FlyingBlobObj.Core.MyType = ObjectType.FlyingBlob;
+@@ -402,3 +402,3 @@ namespace CloudberryKingdom
+ 
+-            Prototypes.SpikeObj = new Spike(Path.Combine(Globals.ContentDirectory, "Objects\\regular_spike.smo"), Tools.EffectWad, Tools.TextureWad);
++            Prototypes.SpikeObj = new Spike(Path.Combine(Globals.ContentDirectory, "Objects", "regular_spike.smo"), Tools.EffectWad, Tools.TextureWad);
+ 
+@@ -417,3 +417,3 @@ namespace CloudberryKingdom
+             // Tigar base object
+-            NewBob = new Bob(Path.Combine(Globals.ContentDirectory, "Objects\\TigarBob.smo"), Tools.EffectWad, Tools.TextureWad);
++            NewBob = new Bob(Path.Combine(Globals.ContentDirectory, "Objects", "TigarBob.smo"), Tools.EffectWad, Tools.TextureWad);
+             SetTigarLoaded(NewBob.PlayerObject);
+@@ -519,3 +519,3 @@ namespace CloudberryKingdom
+             // Spaceship 
+-            NewBob = new Bob(Path.Combine(Globals.ContentDirectory, "Objects\\Spaceship.smo"), Tools.EffectWad, Tools.TextureWad, BobPhsxSpaceship.Instance, false);
++            NewBob = new Bob(Path.Combine(Globals.ContentDirectory, "Objects", "Spaceship.smo"), Tools.EffectWad, Tools.TextureWad, BobPhsxSpaceship.Instance, false);
+             NewBob.MyObjectType = BobPhsxSpaceship.Instance;
+@@ -543,3 +543,3 @@ namespace CloudberryKingdom
+ 			// Blobby
+-			NewBob = new Bob(Path.Combine(Globals.ContentDirectory, "Objects\\Spaceship.smo"), Tools.EffectWad, Tools.TextureWad, BobPhsxSpaceship.Instance, false);
++			NewBob = new Bob(Path.Combine(Globals.ContentDirectory, "Objects", "Spaceship.smo"), Tools.EffectWad, Tools.TextureWad, BobPhsxSpaceship.Instance, false);
+ 			NewBob.MyObjectType = BobPhsxBlobby.Instance;
+@@ -565,3 +565,3 @@ namespace CloudberryKingdom
+             // Meat
+-            NewBob = new Bob(Path.Combine(Globals.ContentDirectory, "Objects\\MeatBoy.smo"), Tools.EffectWad, Tools.TextureWad, BobPhsxMeat.Instance, true);
++            NewBob = new Bob(Path.Combine(Globals.ContentDirectory, "Objects", "meatboy.smo"), Tools.EffectWad, Tools.TextureWad, BobPhsxMeat.Instance, true);
+             NewBob.IsSpriteBased = false;
+diff --git a/Game/Engine/GameTools/Tools.cs b/Game/Engine/GameTools/Tools.cs
+index 57d44b0..5929456 100644
+--- a/Game/Engine/GameTools/Tools.cs
++++ b/Game/Engine/GameTools/Tools.cs
+@@ -827,2 +827,8 @@ public static Thread EasyThread(int affinity, string name, Action action)
+             {
++#if SDL2
++                var graphics = TheGame.MyGraphicsDeviceManager;
++                graphics.IsFullScreen = value;
++                graphics.ApplyChanges();
++                Render.MakeInnerViewport();
++#else
+                 if (value != Fullscreen)
+@@ -847,2 +853,3 @@ public static Thread EasyThread(int affinity, string name, Action action)
+                 }
++#endif
+             }
+diff --git a/Game/Games/Campaign/CampaignSequence.cs b/Game/Games/Campaign/CampaignSequence.cs
+index 3d422c4..5cd9640 100644
+--- a/Game/Games/Campaign/CampaignSequence.cs
++++ b/Game/Games/Campaign/CampaignSequence.cs
+@@ -174,3 +174,3 @@ namespace CloudberryKingdom
+             Tools.UseInvariantCulture();
+-            FileStream stream = File.Open("Content\\Campaign\\CampaignList.txt", FileMode.Open, FileAccess.Read, FileShare.None);
++            FileStream stream = File.Open(Path.Combine("Content", "Campaign", "CampaignList.txt"), FileMode.Open, FileAccess.Read, FileShare.None);
+             StreamReader reader = new StreamReader(stream);
+diff --git a/Game/MainClass/CloudberryKingdom.cs b/Game/MainClass/CloudberryKingdom.cs
+index bd48f7e..0848d38 100644
+--- a/Game/MainClass/CloudberryKingdom.cs
++++ b/Game/MainClass/CloudberryKingdom.cs
+@@ -473,2 +473,4 @@ namespace CloudberryKingdom
+                 {
++                    case "--safe-window": LaunchWindowMode = WindowMode.Windowed; break;
++                    case "--fullscreen": LaunchWindowMode = WindowMode.Fullscreen; break;
+                     case "background_editor": StartAsBackgroundEditor = true; LoadDynamic = true; break;
+@@ -512,2 +514,3 @@ namespace CloudberryKingdom
+         static bool ExitingEarly = false;
++        static WindowMode? LaunchWindowMode;
+         public void Initialize()
+@@ -563,8 +566,6 @@ namespace CloudberryKingdom
+             {
+-                rez.Width = 1280;
+-                rez.Height = 720;
++                var display = GraphicsAdapter.DefaultAdapter.CurrentDisplayMode;
++                rez.Width = display.Width;
++                rez.Height = display.Height;
+                 rez.Mode = WindowMode.Borderless;
+-
+-                rez.Width = GraphicsAdapter.DefaultAdapter.CurrentDisplayMode.Width;
+-                rez.Height = GraphicsAdapter.DefaultAdapter.CurrentDisplayMode.Height;
+             }
+@@ -577,2 +578,9 @@ namespace CloudberryKingdom
+ 
++            if (LaunchWindowMode == WindowMode.Windowed)
++            {
++                rez.Width = 1280;
++                rez.Height = 720;
++            }
++            rez.Mode = LaunchWindowMode ?? rez.Mode;
++
+             Resolution = new ResolutionGroup();
+@@ -585,3 +593,7 @@ namespace CloudberryKingdom
+             MyGraphicsDeviceManager.PreferredBackBufferHeight = rez.Height;
++#if SDL2
++            MyGraphicsDeviceManager.IsFullScreen = rez.Mode != WindowMode.Windowed;
++#else
+             MyGraphicsDeviceManager.IsFullScreen = rez.Mode == WindowMode.Fullscreen;
++#endif
+ 
+diff --git a/Game/MainClass/MainClass.cs b/Game/MainClass/MainClass.cs
+index 7c07636..65cf537 100644
+--- a/Game/MainClass/MainClass.cs
++++ b/Game/MainClass/MainClass.cs
+@@ -1,2 +1,6 @@
+ using System;
++#if SDL2
++using System.IO;
++using System.Runtime.InteropServices;
++#endif
+ 
+@@ -14,2 +18,8 @@ namespace CloudberryKingdom
+         {
++            AppDomain.CurrentDomain.UnhandledException += CurrentDomain_UnhandledException;
++
++#if SDL2
++            // Explorer, shortcuts, and terminal launches can use different working directories.
++            Directory.SetCurrentDirectory(AppContext.BaseDirectory);
++#endif
+             Tools.Write("Main Constructor");
+@@ -18,4 +28,2 @@ namespace CloudberryKingdom
+ 
+-            AppDomain.CurrentDomain.UnhandledException += new UnhandledExceptionEventHandler(CurrentDomain_UnhandledException);
+-
+ #if DEBUG && WINDOWS && !SDL2
+@@ -43,2 +51,23 @@ namespace CloudberryKingdom
+         {
++#if SDL2
++            string details = e.ExceptionObject?.ToString() ?? "Unknown startup error.";
++            Console.Error.WriteLine(details);
++
++            string path = Path.Combine(AppContext.BaseDirectory, "dump");
++            if (!TryWriteError(path, details))
++            {
++                path = Path.Combine(Path.GetTempPath(), "CloudberryKingdom-error.txt");
++                if (!TryWriteError(path, details))
++                    path = null;
++            }
++
++            if (OperatingSystem.IsWindows()
++                && Environment.GetEnvironmentVariable("CLOUDBERRY_STARTUP_DIAGNOSTICS") != "1")
++            {
++                string message = (e.ExceptionObject as Exception)?.Message ?? details;
++                if (path != null)
++                    message += Environment.NewLine + Environment.NewLine + "Error log: " + path;
++                MessageBoxW(IntPtr.Zero, message, "Cloudberry Kingdom", 0x10);
++            }
++#else
+ 			Tools.Log(string.Format("{0}\nExceptionObject:\n{1}\nsender:\n{2}", "Exception on MainClass.CurrentDomain_UnhandledException",
+@@ -46,3 +75,23 @@ namespace CloudberryKingdom
+ 				sender == null ? "" : sender.ToString()));
++#endif
++        }
++
++#if SDL2
++        private static bool TryWriteError(string path, string details)
++        {
++            try
++            {
++                File.WriteAllText(path, $"Cloudberry Kingdom error at {DateTimeOffset.Now:O}\n{details}");
++                Console.Error.WriteLine($"Error log: {path}");
++                return true;
++            }
++            catch (Exception error) when (error is IOException || error is UnauthorizedAccessException)
++            {
++                return false;
++            }
+         }
++
++        [DllImport("user32.dll", CharSet = CharSet.Unicode, ExactSpelling = true)]
++        private static extern int MessageBoxW(IntPtr window, string text, string caption, uint type);
++#endif
+     }
+diff --git a/Game/Menus/TitleScreen/StartMenu_Clouds/StartMenu_Clouds.cs b/Game/Menus/TitleScreen/StartMenu_Clouds/StartMenu_Clouds.cs
+index adf6cad..5d6a3cc 100644
+--- a/Game/Menus/TitleScreen/StartMenu_Clouds/StartMenu_Clouds.cs
++++ b/Game/Menus/TitleScreen/StartMenu_Clouds/StartMenu_Clouds.cs
+@@ -96,2 +96,27 @@ namespace CloudberryKingdom
+ 
++#if SDL2
++        protected void AddOnlineCoop()
++        {
++            if (CloudberryKingdomGame.MainMenuType != MainMenuTypes.PC)
++                return;
++            var item = new MenuItem(new Text("Online Co-op", ItemFont, true));
++            item.Name = "OnlineCoop";
++            item.Go = _ => Call(new OnlineLobbyMenu(), 0);
++            AddItem(item);
++        }
++
++        protected void PositionOnlineCoop(float y, float exitY)
++        {
++            var online = MyMenu.FindItemByName("OnlineCoop");
++            if (online == null)
++                return;
++            var exit = MyMenu.FindItemByName("Exit");
++            online.SetPos = new Vector2(exit.SetPos.X, y);
++            online.MyText.Scale = exit.MyText.Scale;
++            online.MySelectedText.Scale = exit.MySelectedText.Scale;
++            online.SelectIconOffset = Vector2.Zero;
++            exit.SetPos = new Vector2(exit.SetPos.X, exitY);
++        }
++#endif
++
+         protected override void SetItemProperties(MenuItem item)
+@@ -202,2 +227,6 @@ namespace CloudberryKingdom
+ 
++#if SDL2
++            AddOnlineCoop();
++#endif
++
+ 			// Exit
+@@ -222,3 +251,6 @@ namespace CloudberryKingdom
+ 
+-			MyMenu.Pos = new Vector2(-80.55566f, -219.4445f);
++#if SDL2
++            PositionOnlineCoop(-400, -570);
++#endif
++            MyMenu.Pos = new Vector2(-80.55566f, -219.4445f);
+ 
+@@ -227,2 +259,2 @@ namespace CloudberryKingdom
+     }
+-}
+\ No newline at end of file
++}
+diff --git a/Game/Menus/TitleScreen/StartMenu_Clouds/StartMenu_Clouds_Simple.cs b/Game/Menus/TitleScreen/StartMenu_Clouds/StartMenu_Clouds_Simple.cs
+index 13c3eda..a7a77e1 100644
+--- a/Game/Menus/TitleScreen/StartMenu_Clouds/StartMenu_Clouds_Simple.cs
++++ b/Game/Menus/TitleScreen/StartMenu_Clouds/StartMenu_Clouds_Simple.cs
+@@ -76,2 +76,5 @@ namespace CloudberryKingdom
+             {
++#if SDL2
++                AddOnlineCoop();
++#endif
+                 // Exit
+@@ -114,2 +117,5 @@ else if (CloudberryKingdomGame.MainMenuType == MainMenuTypes.PC)
+ 
++#if SDL2
++            PositionOnlineCoop(-252, -435);
++#endif
+             MyMenu.Pos = new Vector2(20.88898f, -255.5556f);
+@@ -137,2 +143,2 @@ else if (CloudberryKingdomGame.MainMenuType == MainMenuTypes.WiiU)
+     }
+-}
+\ No newline at end of file
++}
+diff --git a/Game/Menus/TitleScreen/Sub Menus/SoundMenu.cs b/Game/Menus/TitleScreen/Sub Menus/SoundMenu.cs
+index 816bc49..f979db0 100644
+--- a/Game/Menus/TitleScreen/Sub Menus/SoundMenu.cs	
++++ b/Game/Menus/TitleScreen/Sub Menus/SoundMenu.cs	
+@@ -181,2 +181,4 @@ namespace CloudberryKingdom
+ 			modes = RemoveRedundantResolutions(modes);
++            if (modes.Count == 0)
++                modes.Add(GraphicsAdapter.DefaultAdapter.CurrentDisplayMode);
+ 
+@@ -237,2 +239,5 @@ namespace CloudberryKingdom
+ 				}
++				#elif SDL2
++				Tools.Fullscreen = state;
++				Tools.Mode = state ? WindowMode.Borderless : WindowMode.Windowed;
+ 				#else
+@@ -246,6 +251,6 @@ namespace CloudberryKingdom
+             toggle.Name = "FullscreenToggle";
+-            //toggle.Toggle(Tools.Fullscreen);
+-
+ 			#if MONO
+ 			toggle.Toggle(IsFullDesktopSize(CurrentMode));
++			#elif SDL2
++			toggle.Toggle(Tools.Fullscreen);
+ 			#else
+@@ -844,2 +849,2 @@ else
+     }
+-}
+\ No newline at end of file
++}
+diff --git a/Game/UI/GameObjects/GUI_TextBox.cs b/Game/UI/GameObjects/GUI_TextBox.cs
+index d935b16..8f058f1 100644
+--- a/Game/UI/GameObjects/GUI_TextBox.cs
++++ b/Game/UI/GameObjects/GUI_TextBox.cs
+@@ -157,14 +157,17 @@ namespace CloudberryKingdom
+ #if WINDOWS && !MONO
+-				ButtonCheck.DisableSecondaryInput = true;
++                var disableSecondaryInput = ButtonCheck.DisableSecondaryInput;
++                ButtonCheck.DisableSecondaryInput = true;
+                 KeyboardExtension.Freeze = false;
+-
+-                if (ButtonCheck.State(Keys.Escape).Down) { Cancel(); return; }
+-                if (ButtonCheck.State(Keys.V).Pressed && Tools.CntrlDown()) { Paste(); return; }
+-                //if (ButtonCheck.State(Keys.V).Pressed && Tools.CntrlDown()) { Paste(); return; }
+-                if (ButtonCheck.State(Keys.C).Down && Tools.CntrlDown()) { Copy(); return; }
+-                if (ButtonCheck.State(Keys.X).Down && Tools.CntrlDown()) { Copy(); Clear(); return; }
+-
+-				GamepadInteract();
+-
+-				ButtonCheck.DisableSecondaryInput = false;
++                try
++                {
++                    if (ButtonCheck.State(Keys.Escape).Down) { Cancel(); return; }
++                    if (ButtonCheck.State(Keys.V).Pressed && Tools.CntrlDown()) { Paste(); return; }
++                    if (ButtonCheck.State(Keys.C).Down && Tools.CntrlDown()) { Copy(); return; }
++                    if (ButtonCheck.State(Keys.X).Down && Tools.CntrlDown()) { Copy(); Clear(); return; }
++                    GamepadInteract();
++                }
++                finally
++                {
++                    ButtonCheck.DisableSecondaryInput = disableSecondaryInput;
++                }
+ #else
+@@ -414,3 +417,3 @@ namespace CloudberryKingdom
+ #if SDL2
+-            string clipboard = SDL2.SDL.SDL_GetClipboardText();
++            string clipboard = UsesSdl2Clipboard ? SDL2.SDL.SDL_GetClipboardText() : SDL3.SDL.SDL_GetClipboardText();
+ #else
+@@ -419,5 +422,5 @@ namespace CloudberryKingdom
+ 
+-            clipboard = Tools.SantitizeOneLineString(clipboard, Resources.LilFont);
+-
+-            Text += Tools.SantitizeOneLineString(clipboard, MyText.MyFont);
++            clipboard = Tools.SantitizeOneLineString(clipboard ?? string.Empty, Resources.LilFont);
++            clipboard = Tools.SantitizeOneLineString(clipboard, MyText.MyFont);
++            Text = LimitLength && clipboard.Length > MaxLength ? clipboard.Substring(0, MaxLength) : clipboard;
+         }
+@@ -428,3 +431,3 @@ namespace CloudberryKingdom
+ #if SDL2
+-                SDL2.SDL.SDL_SetClipboardText(Text);
++                TryCopyText(Text);
+ #else
+@@ -433,2 +436,10 @@ namespace CloudberryKingdom
+         }
++#if SDL2
++        private static bool UsesSdl2Clipboard =>
++            Environment.GetEnvironmentVariable("FNA_PLATFORM_BACKEND") == "SDL2";
++
++        internal static bool TryCopyText(string text) => UsesSdl2Clipboard
++            ? SDL2.SDL.SDL_SetClipboardText(text) == 0
++            : SDL3.SDL.SDL_SetClipboardText(text);
++#endif
+ #endif

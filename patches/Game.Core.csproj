@@ -429,4 +429,5 @@
     <Compile Include="Engine\IViewable.cs" />
   </ItemGroup>
 
+  <Import Project="Game.DesktopPreview.props" Condition="Exists('Game.DesktopPreview.props')" />
 </Project>
