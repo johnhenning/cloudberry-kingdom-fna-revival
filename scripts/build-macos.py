@@ -26,7 +26,7 @@ NATIVE_LIBRARIES = (
 JOIN_LAUNCHER = """#!/bin/bash
 set -e
 cd -- "$(dirname -- "$0")"
-printf 'Enter the Windows lobby service URL (for example http://192.168.1.50:5050): '
+printf 'Enter the Windows host IP or URL (for example 192.168.1.50 or http://192.168.1.50:5050): '
 IFS= read -r lobby_url
 if [ -z "$lobby_url" ]; then exit 0; fi
 export CLOUDBERRY_LOBBY_URL="$lobby_url"

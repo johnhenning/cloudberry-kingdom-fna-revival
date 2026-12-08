@@ -11,6 +11,7 @@ from urllib.request import Request, urlopen
 
 ROOT = Path(__file__).resolve().parents[2]
 PROJECT = ROOT / "LobbyServer" / "CloudberryKingdom.LobbyServer.csproj"
+CLIENT_CHECKS = ROOT / "tests/lobbies/ClientChecks/ClientChecks.csproj"
 
 
 class LobbyServiceTests(unittest.TestCase):
@@ -73,6 +74,14 @@ class LobbyServiceTests(unittest.TestCase):
         self.assertEqual(host["slot"], 0)
         self.assertEqual(host["lobby"]["capacity"], 4)
         return host
+
+    def test_client_accepts_bare_service_address(self):
+        address = self.base_url.removesuffix("/api/v1/lobbies").removeprefix("http://")
+        subprocess.run(
+            ["dotnet", "run", "--project", CLIENT_CHECKS, "-c", "Release", "--", address],
+            cwd=ROOT,
+            check=True,
+        )
 
     def test_private_lobby_joins_by_code_and_closes_with_host(self):
         host = self.host(0, "Private Host")

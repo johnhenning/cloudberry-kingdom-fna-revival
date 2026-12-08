@@ -79,7 +79,8 @@ python3 scripts/build-macos.py --game-repo deps/desktop-game \
 ```
 
 For an Intel build, pass `--arch x64` and use an output name ending in
-`mac-x64.zip`. Extract the ZIP and open **Cloudberry Kingdom.app**.
+`mac-x64.zip`. Extract the ZIP and open **Cloudberry Kingdom.app**. The Mac
+build uses the system pointer in menus.
 
 ### Build on Linux x64
 
@@ -112,8 +113,9 @@ the Windows build folder. Substitute the host PC's LAN IPv4 address.
 ```
 
 Launch the Windows game normally. On macOS, open **Join Windows Lobby.command**
-and enter the Windows LAN URL. On another Windows or Linux client, set
-`CLOUDBERRY_LOBBY_URL` to that URL before launching. You can host a private
+and enter the Windows PC's IP, IP with port, or full HTTP URL. A bare IP uses
+port 5050. Enter one address, for example `192.168.1.50`. On another Windows
+or Linux client, set `CLOUDBERRY_LOBBY_URL` before launching. You can host a private
 room and join it by code, browse public rooms, and toggle Ready. The preview
 ends at the ready roster.
 

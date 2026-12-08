@@ -13,6 +13,7 @@ namespace CloudberryKingdom
         private enum Page { Home, Host, Browse, Code, Room }
 
         private const int PageSize = 4;
+        private const string InvalidAddress = "Use the host IP or an address like 192.168.1.50:5050.";
         private readonly CancellationTokenSource lifetime = new CancellationTokenSource();
         private readonly HttpClient http = new HttpClient { Timeout = TimeSpan.FromSeconds(5) };
         private LobbyClient client;
@@ -55,9 +56,7 @@ namespace CloudberryKingdom
                 roster[slot] = AddText(null, 255 - 110 * slot, .5f);
             status = AddText(null, -560, .38f);
 
-            var address = Environment.GetEnvironmentVariable("CLOUDBERRY_LOBBY_URL") ?? "http://127.0.0.1:5050";
-            if (Uri.TryCreate(address.TrimEnd('/') + "/", UriKind.Absolute, out var uri)
-                && (uri.Scheme == Uri.UriSchemeHttp || uri.Scheme == Uri.UriSchemeHttps))
+            if (LobbyClient.TryParseAddress(Environment.GetEnvironmentVariable("CLOUDBERRY_LOBBY_URL"), out var uri))
             {
                 http.BaseAddress = uri;
                 client = new LobbyClient(http);
@@ -94,7 +93,7 @@ namespace CloudberryKingdom
         {
             page = next;
             redraw = true;
-            SetStatus(null);
+            SetStatus(client == null ? InvalidAddress : null);
         }
 
         private static void SetOptionalText(Text label, string value)
@@ -291,7 +290,7 @@ namespace CloudberryKingdom
                 return;
             if (client == null)
             {
-                SetStatus("The lobby service address is invalid.");
+                SetStatus(InvalidAddress);
                 codeEntry?.GetFocus();
                 return;
             }
@@ -330,7 +329,7 @@ namespace CloudberryKingdom
                 catch (Exception exception) when (exception is HttpRequestException or OperationCanceledException
                     or System.Text.Json.JsonException or NotSupportedException)
                 {
-                    SetStatus("Could not reach the lobby service.");
+                    SetStatus($"Could not reach {http.BaseAddress.GetLeftPart(UriPartial.Authority)}.");
                     codeEntry?.GetFocus();
                 }
             }

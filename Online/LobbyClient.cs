@@ -1,12 +1,52 @@
 using System.Net;
 using System.Net.Http.Headers;
 using System.Net.Http.Json;
+using System.Diagnostics.CodeAnalysis;
+using System.Net.Sockets;
 
 namespace CloudberryKingdom.Online;
 
 public sealed class LobbyClient(HttpClient http)
 {
     private const string Lobbies = "api/v1/lobbies";
+    private const int DefaultPort = 5050;
+
+    public static bool TryParseAddress(string? value, [NotNullWhen(true)] out Uri? address)
+    {
+        address = null;
+        string input = value?.Trim() ?? string.Empty;
+        if (input.Length >= 2 &&
+            (input[0] == '"' && input[^1] == '"' || input[0] == '\'' && input[^1] == '\''))
+            input = input[1..^1].Trim();
+        if (input.Length == 0)
+            input = "127.0.0.1";
+        if (input.Any(char.IsWhiteSpace) || input.IndexOfAny([';', '\\', '?', '#']) >= 0)
+            return false;
+
+        bool addDefaultPort = false;
+        if (!input.Contains("://", StringComparison.Ordinal))
+        {
+            if (!input.StartsWith('[') && IPAddress.TryParse(input, out var ip) && ip.AddressFamily == AddressFamily.InterNetworkV6)
+                input = $"[{input}]";
+            string authority = input.Split('/', 2)[0];
+            addDefaultPort = authority.LastIndexOf(':') <= authority.LastIndexOf(']');
+            input = $"http://{input}";
+        }
+
+        if (!Uri.TryCreate(input, UriKind.Absolute, out var parsed) ||
+            parsed.Scheme != Uri.UriSchemeHttp && parsed.Scheme != Uri.UriSchemeHttps ||
+            parsed.HostNameType is not (UriHostNameType.Dns or UriHostNameType.IPv4 or UriHostNameType.IPv6) ||
+            parsed.UserInfo.Length != 0 ||
+            parsed.Host is "0.0.0.0" or "[::]" ||
+            parsed.Port == 0)
+            return false;
+
+        var builder = new UriBuilder(parsed) { Path = parsed.AbsolutePath.TrimEnd('/') + "/" };
+        if (addDefaultPort)
+            builder.Port = DefaultPort;
+        address = builder.Uri;
+        return true;
+    }
 
     public Task<LobbyMembership> HostAsync(string name, LobbyVisibility visibility, CancellationToken cancellationToken) =>
         ReadAsync<LobbyMembership>(HttpMethod.Post, Lobbies, new CreateLobby(name, visibility), null, cancellationToken);
