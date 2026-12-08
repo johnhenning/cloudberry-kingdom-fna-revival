@@ -5,6 +5,8 @@ using CloudberryKingdom.Online;
 using Microsoft.AspNetCore.RateLimiting;
 
 var builder = WebApplication.CreateBuilder(args);
+// A match exchanges input every simulation step. Keep the console readable.
+builder.Logging.AddFilter("Microsoft.AspNetCore", LogLevel.Warning);
 builder.Services.AddSingleton(TimeProvider.System);
 builder.Services.AddSingleton<LobbyRegistry>();
 builder.WebHost.ConfigureKestrel(options => options.Limits.MaxRequestBodySize = 4096);
@@ -39,7 +41,7 @@ var lobbies = app.MapGroup("/api/v1/lobbies")
         }
     });
 
-lobbies.MapGet("", (LobbyRegistry registry) => registry.Browse());
+lobbies.MapGet("", (CoopMode? mode, LobbyRegistry registry) => registry.Browse(mode));
 lobbies.MapPost("", (CreateLobby request, LobbyRegistry registry) => registry.Create(request))
     .RequireRateLimiting("join");
 lobbies.MapPost("/join", (JoinByCode request, LobbyRegistry registry) => registry.JoinByCode(request))
@@ -51,6 +53,10 @@ lobbies.MapGet("/{id:guid}", (Guid id, HttpRequest request, LobbyRegistry regist
     registry.Read(id, GetToken(request)));
 lobbies.MapPut("/{id:guid}/ready", (Guid id, HttpRequest request, SetLobbyReady ready, LobbyRegistry registry) =>
     registry.Read(id, GetToken(request), ready.Ready));
+lobbies.MapPost("/{id:guid}/match", (Guid id, HttpRequest request, MatchSetup setup, LobbyRegistry registry) =>
+    registry.Start(id, GetToken(request), setup));
+lobbies.MapPut("/{id:guid}/frame", (Guid id, HttpRequest request, FrameExchange input, LobbyRegistry registry) =>
+    registry.Exchange(id, GetToken(request), input));
 lobbies.MapDelete("/{id:guid}/membership", (Guid id, HttpRequest request, LobbyRegistry registry) =>
 {
     registry.Leave(id, GetToken(request));

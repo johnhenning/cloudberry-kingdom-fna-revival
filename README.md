@@ -97,7 +97,7 @@ cp -R /path/to/BuiltContent/. dist/linux-x64/Content/
 ./dist/linux-x64/CloudberryKingdom --safe-window
 ```
 
-### Test controllers and online lobbies
+### Test controllers and LAN co-op
 
 The preview shows Xbox, PlayStation, or Nintendo Switch prompts for the
 active controller. The bottom face button displays **B** on Switch Pro.
@@ -115,9 +115,22 @@ the Windows build folder. Substitute the host PC's LAN IPv4 address.
 Launch the Windows game normally. On macOS, open **Join Windows Lobby.command**
 and enter the Windows PC's IP, IP with port, or full HTTP URL. A bare IP uses
 port 5050. Enter one address, for example `192.168.1.50`. On another Windows
-or Linux client, set `CLOUDBERRY_LOBBY_URL` before launching. You can host a private
-room and join it by code, browse public rooms, and toggle Ready. The preview
-ends at the ready roster.
+or Linux client, set `CLOUDBERRY_LOBBY_URL` before launching.
+
+1. On both computers, choose **Story** or **Free Play**, then **Online Co-op**.
+2. Enter your username. **Change Username** lets you edit the name before
+   hosting or joining. The game remembers it on that computer.
+3. Host a **Private Lobby** and share its code, or use **Browse Public Lobbies**
+   for a public room on the same service. The four seats show usernames and
+   ready status.
+4. With at least two players ready, the host chooses a chapter or configures
+   the Free Play level and starts it. Both games simulate the same level and
+   apply the same set of player inputs. Use matching game and server builds.
+
+This preview targets devices on the same LAN. Online Story skips cutscene
+playback and uses temporary player profiles, so this session does not advance
+local Story progress. The focused desktop game shows its own mouse pointer
+in mouse-driven menus.
 
 Run the lobby service integration tests from the Revival checkout
 with `python -B -m unittest discover -s tests/lobbies -v`.

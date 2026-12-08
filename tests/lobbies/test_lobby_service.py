@@ -110,7 +110,7 @@ class LobbyServiceTests(unittest.TestCase):
         room = "/" + room_id
         listing, = [lobby for lobby in self.request("GET") if lobby["id"] == room_id]
         self.assertEqual(listing, {
-            "id": room_id, "hostName": "Public Host", "playerCount": 1, "capacity": 4,
+            "id": room_id, "hostName": "Public Host", "playerCount": 1, "capacity": 4, "mode": None,
         })
 
         def join(index):
@@ -147,3 +147,47 @@ class LobbyServiceTests(unittest.TestCase):
         self.request("POST", body={"name": "{markup}", "visibility": 1}, expected=400)
         self.request("POST", body={"name": "Player", "visibility": 2}, expected=400)
         self.request("POST", "/join", {"name": "Player", "code": "12"}, expected=400)
+
+
+    def test_mode_specific_lobbies_and_playable_match_frames(self):
+        for mode, visibility in [(1, 1), (2, 0)]:
+            with self.subTest(mode=mode):
+                host = self.request("POST", body={"name": "Lan-Host", "visibility": visibility, "mode": mode})
+                room_id = host["lobby"]["id"]
+                room = "/" + room_id
+                code = host["lobby"]["joinCode"]
+                self.assertNotIn(room_id, [listing["id"] for listing in self.request("GET", "?mode=" + str(3-mode))])
+                listings = self.request("GET", "?mode=" + str(mode))
+                self.assertEqual(any(listing["id"] == room_id for listing in listings), bool(visibility))
+                self.request("POST", "/join", {"name": "Other", "code": code, "mode": 3-mode}, expected=409)
+                if visibility:
+                    guest = self.request("POST", room + "/join", {"name": "Guest_2", "mode": mode})
+                else:
+                    guest = self.request("POST", "/join", {"name": "Guest_2", "code": code, "mode": mode})
+                self.assertEqual([player["name"] for player in guest["lobby"]["players"]], ["Lan-Host", "Guest_2"])
+                setup = {"storyLevel": 7, "levelSeed": None if mode == 1 else "s:12;l:4000;"}
+                self.request("POST", room + "/match", setup, guest["token"], expected=403)
+                self.request("POST", room + "/match", setup, host["token"], expected=409)
+                for member in [host, guest]:
+                    self.request("PUT", room + "/ready", {"ready": True}, member["token"])
+                match = self.request("POST", room + "/match", setup, host["token"])["match"]
+                self.assertEqual(match["levelSeed"], setup["levelSeed"])
+                self.assertEqual(match, self.request("GET", room, token=guest["token"])["match"])
+                self.assertNotIn(room_id, [listing["id"] for listing in self.request("GET")])
+                self.request("POST", "/join", {"name": "Late", "code": code, "mode": mode}, expected=409)
+
+                def frame(member, tick, x, expected=200):
+                    return self.request("PUT", room + "/frame", {
+                        "tick": tick, "input": {"x": x, "y": 0, "buttons": 1},
+                    }, member["token"], expected=expected)
+
+                self.assertIsNone(frame(host, 0, 100)["inputs"])
+                frame(host, 1, 189, expected=409)
+                self.assertEqual([pad["x"] for pad in frame(guest, 0, -400)["inputs"]], [100, -400, 0, 0])
+                self.assertIsNone(frame(guest, 1, 90)["inputs"])
+                self.assertEqual([pad["x"] for pad in frame(host, 0, 0)["inputs"]], [100, -400, 0, 0])
+                self.assertEqual([pad["x"] for pad in frame(host, 1, 80)["inputs"]], [80, 90, 0, 0])
+                self.assertEqual([pad["x"] for pad in frame(guest, 1, 0)["inputs"]], [80, 90, 0, 0])
+                frame(host, 0, 0, expected=409)
+                self.request("DELETE", room + "/membership", token=guest["token"], expected=204)
+                frame(host, 2, 0, expected=404)

@@ -48,23 +48,29 @@ public sealed class LobbyClient(HttpClient http)
         return true;
     }
 
-    public Task<LobbyMembership> HostAsync(string name, LobbyVisibility visibility, CancellationToken cancellationToken) =>
-        ReadAsync<LobbyMembership>(HttpMethod.Post, Lobbies, new CreateLobby(name, visibility), null, cancellationToken);
+    public Task<LobbyMembership> HostAsync(string name, LobbyVisibility visibility, CancellationToken cancellationToken, CoopMode? mode = null) =>
+        ReadAsync<LobbyMembership>(HttpMethod.Post, Lobbies, new CreateLobby(name, visibility, mode), null, cancellationToken);
 
-    public Task<LobbyListing[]> BrowseAsync(CancellationToken cancellationToken) =>
-        ReadAsync<LobbyListing[]>(HttpMethod.Get, Lobbies, null, null, cancellationToken);
+    public Task<LobbyListing[]> BrowseAsync(CancellationToken cancellationToken, CoopMode? mode = null) =>
+        ReadAsync<LobbyListing[]>(HttpMethod.Get, mode is null ? Lobbies : $"{Lobbies}?mode={mode}", null, null, cancellationToken);
 
-    public Task<LobbyMembership> JoinByCodeAsync(string name, string code, CancellationToken cancellationToken) =>
-        ReadAsync<LobbyMembership>(HttpMethod.Post, $"{Lobbies}/join", new JoinByCode(name, code), null, cancellationToken);
+    public Task<LobbyMembership> JoinByCodeAsync(string name, string code, CancellationToken cancellationToken, CoopMode? mode = null) =>
+        ReadAsync<LobbyMembership>(HttpMethod.Post, $"{Lobbies}/join", new JoinByCode(name, code, mode), null, cancellationToken);
 
-    public Task<LobbyMembership> JoinPublicAsync(string name, Guid id, CancellationToken cancellationToken) =>
-        ReadAsync<LobbyMembership>(HttpMethod.Post, $"{Lobbies}/{id}/join", new JoinPublicLobby(name), null, cancellationToken);
+    public Task<LobbyMembership> JoinPublicAsync(string name, Guid id, CancellationToken cancellationToken, CoopMode? mode = null) =>
+        ReadAsync<LobbyMembership>(HttpMethod.Post, $"{Lobbies}/{id}/join", new JoinPublicLobby(name, mode), null, cancellationToken);
 
     public Task<LobbyState> RefreshAsync(LobbyMembership member, CancellationToken cancellationToken) =>
         ReadAsync<LobbyState>(HttpMethod.Get, $"{Lobbies}/{member.Lobby.Id}", null, member.Token, cancellationToken);
 
     public Task<LobbyState> SetReadyAsync(LobbyMembership member, bool ready, CancellationToken cancellationToken) =>
         ReadAsync<LobbyState>(HttpMethod.Put, $"{Lobbies}/{member.Lobby.Id}/ready", new SetLobbyReady(ready), member.Token, cancellationToken);
+
+    public Task<LobbyState> StartAsync(LobbyMembership member, MatchSetup setup, CancellationToken cancellationToken) =>
+        ReadAsync<LobbyState>(HttpMethod.Post, $"{Lobbies}/{member.Lobby.Id}/match", setup, member.Token, cancellationToken);
+
+    public Task<MatchFrame> ExchangeAsync(LobbyMembership member, FrameExchange frame, CancellationToken cancellationToken) =>
+        ReadAsync<MatchFrame>(HttpMethod.Put, $"{Lobbies}/{member.Lobby.Id}/frame", frame, member.Token, cancellationToken);
 
     public async Task LeaveAsync(LobbyMembership member, CancellationToken cancellationToken)
     {
