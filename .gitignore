@@ -1,6 +1,7 @@
 # --- Never commit the game (bring your own source) ---
 /Game/
 /Cloudberry-Kingdom/
+/deps/desktop-game/
 ContentPC/
 BuiltContent*/
 

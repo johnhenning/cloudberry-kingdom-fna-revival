@@ -1,0 +1,8 @@
+[submodule "FNA"]
+	path = deps/FNA
+	url = https://github.com/FNA-XNA/FNA.git
+	shallow = true
+[submodule "Cloudberry-Kingdom"]
+	path = deps/Cloudberry-Kingdom
+	url = https://github.com/PwneeStudios/Cloudberry-Kingdom.git
+	shallow = true
