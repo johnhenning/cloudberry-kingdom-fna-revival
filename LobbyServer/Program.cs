@@ -27,6 +27,7 @@ builder.Services.AddRateLimiter(options =>
 
 var app = builder.Build();
 app.UseRateLimiter();
+app.UseWebSockets();
 var lobbies = app.MapGroup("/api/v1/lobbies")
     .AddEndpointFilter(async (context, next) =>
     {
@@ -57,6 +58,25 @@ lobbies.MapPost("/{id:guid}/match", (Guid id, HttpRequest request, MatchSetup se
     registry.Start(id, GetToken(request), setup));
 lobbies.MapPut("/{id:guid}/frames", (Guid id, HttpRequest request, FrameExchange input, LobbyRegistry registry) =>
     registry.Exchange(id, GetToken(request), input));
+lobbies.MapGet("/{id:guid}/stream/v1", async (Guid id, int from, HttpContext context,
+    LobbyRegistry registry, ILogger<MatchRelay> logger) =>
+{
+    if (!context.WebSockets.IsWebSocketRequest || from < 0)
+        return Results.BadRequest();
+    var token = GetToken(context.Request);
+    var (relay, slot) = registry.GetRelay(id, token);
+    using var socket = await context.WebSockets.AcceptWebSocketAsync();
+    try
+    {
+        await relay.RunAsync(socket, slot, from, () => registry.Read(id, token), context.RequestAborted);
+    }
+    catch (Exception error) when (error is OperationCanceledException
+        or System.Net.WebSockets.WebSocketException or InvalidDataException)
+    {
+        logger.LogDebug(error, "Gameplay stream closed for lobby {LobbyId} slot {Slot}", id, slot);
+    }
+    return Results.Empty;
+});
 lobbies.MapDelete("/{id:guid}/membership", (Guid id, HttpRequest request, LobbyRegistry registry) =>
 {
     registry.Leave(id, GetToken(request));

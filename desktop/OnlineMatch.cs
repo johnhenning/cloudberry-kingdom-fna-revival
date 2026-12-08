@@ -1,5 +1,6 @@
 using System;
 using System.Collections.Generic;
+using System.Diagnostics;
 using System.Net.Http;
 using System.Threading;
 using System.Threading.Tasks;
@@ -17,8 +18,10 @@ namespace CloudberryKingdom
         private static OnlineMatch current;
         internal static OnlineLobbyMenu Configuring;
         internal static bool IsPlaying => current != null;
-        internal static bool HasBufferedFrames => current?.buffered.Count > 0;
-        internal const int StepsPerDraw = 3;
+        internal static bool HasBufferedFrames => current is { } match &&
+            (match.buffered.Count > 0 || (!match.solo && match.stream != null && match.membership.IsHost && match.accumulator >= StepSeconds));
+        internal const int StepsPerDraw = 6;
+        private const double StepSeconds = 1d / 60;
 
         private readonly LobbyClient client;
         private readonly HttpClient http;
@@ -29,6 +32,25 @@ namespace CloudberryKingdom
         private readonly CancellationTokenSource lifetime = new CancellationTokenSource();
         private readonly Queue<MatchFrame> buffered = new Queue<MatchFrame>();
         private Task<MatchFrame[]> exchange;
+        private readonly MatchStream stream;
+        private readonly MatchInput[] remoteInput = new MatchInput[MatchWire.Slots];
+        private readonly long[] lastInput = new long[MatchWire.Slots];
+        private long lastClock;
+        private long matchStarted;
+        private long lastPacket;
+        private long lastSend;
+        private int sequence;
+        private int received;
+        private int mismatches;
+        private long nextDiagnostics;
+        private long diagnosticsAt;
+        private long diagnosticsSent;
+        private long diagnosticsReceived;
+        private GUI_Text diagnostics;
+        private GameData diagnosticsGame;
+        private static readonly bool ShowDiagnostics = Environment.GetEnvironmentVariable("CLOUDBERRY_NET_DEBUG") == "1";
+        private double accumulator;
+
         private int activeSlots;
         private bool solo;
         private int tick;
@@ -42,6 +64,11 @@ namespace CloudberryKingdom
             this.parent = parent;
             this.onReturn = onReturn;
             localPlayers = PlayerManager.Players;
+            if (membership.Lobby.Match?.Protocol == MatchWire.Version)
+            {
+                stream = new MatchStream(http.BaseAddress, membership, lifetime.Token);
+                lastPacket = Stopwatch.GetTimestamp();
+            }
         }
 
         internal static void Launch(LobbyClient client, HttpClient http, LobbyMembership membership, GameData parent, Action<string> onReturn)
@@ -101,7 +128,164 @@ namespace CloudberryKingdom
                 Tools.WorldMap is StringWorldGameData { WaitingForOnlineLevel: true })
                 return false;
 
-            return match.ApplyFrame();
+            return match.stream != null && !match.solo ? match.ApplyStreamFrame() : match.ApplyFrame();
+        }
+
+        private bool ApplyStreamFrame()
+        {
+            var now = Stopwatch.GetTimestamp();
+            var local = CloudberryKingdomGame.WindowInFocus ? SampleInput() : default;
+            if (stream.Completion.IsCompleted)
+            {
+                if (stream.Completion.Exception is { } error)
+                    Tools.Log(error.GetBaseException().ToString());
+                ContinueSolo();
+                return ApplySoloInput(local);
+            }
+
+            if (ShowDiagnostics && now >= nextDiagnostics)
+                UpdateDiagnostics(now);
+
+            int packets = 0;
+            while (packets++ < MatchWire.History && stream.Receive(out var packet))
+            {
+                if (membership.IsHost && packet[0] == MatchWire.Input)
+                {
+                    var slot = MatchWire.Slot(packet);
+                    if (slot > 0 && slot < MatchWire.Slots)
+                    {
+                        remoteInput[slot] = MatchWire.ReadInput(packet);
+                        lastInput[slot] = now;
+                    }
+                }
+                else if (!membership.IsHost && packet[0] == MatchWire.Frame &&
+                    MatchWire.Sequence(packet) == received && buffered.Count < MatchWire.History)
+                {
+                    received++;
+                    lastPacket = now;
+                    buffered.Enqueue(MatchWire.ReadFrame(packet));
+                }
+                else
+                {
+                    ContinueSolo();
+                    return ApplySoloInput(local);
+                }
+            }
+
+            if (membership.IsHost)
+            {
+                if (lastClock == 0)
+                {
+                    matchStarted = now;
+                    accumulator = StepSeconds;
+                }
+                else
+                    accumulator = Math.Min(StepsPerDraw * StepSeconds,
+                        accumulator + Stopwatch.GetElapsedTime(lastClock, now).TotalSeconds);
+                lastClock = now;
+                if (accumulator < StepSeconds)
+                    return false;
+                accumulator -= StepSeconds;
+
+                var slots = activeSlots;
+                var inputs = (MatchInput[])remoteInput.Clone();
+                inputs[0] = local;
+                for (int slot = 1; slot < MatchWire.Slots; slot++)
+                {
+                    var age = Stopwatch.GetElapsedTime(lastInput[slot] == 0 ? matchStarted : lastInput[slot], now).TotalSeconds;
+                    if (age >= .25)
+                        inputs[slot] = default;
+                    if (age >= (lastInput[slot] == 0 ? 7 : 3))
+                        slots &= ~(1 << slot);
+                }
+                var frame = new MatchFrame(inputs, slots, tick % 3 == 0 ? ComputeChecksum() : 0);
+                if (!stream.Send(MatchWire.EncodeFrame(tick, frame)))
+                {
+                    ContinueSolo();
+                    return ApplySoloInput(local);
+                }
+                ApplyInputs(frame);
+                return true;
+            }
+
+            if (lastSend == 0 || Stopwatch.GetElapsedTime(lastSend, now).TotalSeconds >= StepSeconds)
+            {
+                lastSend = now;
+                if (!stream.Send(MatchWire.EncodeInput(sequence++, local)))
+                {
+                    ContinueSolo();
+                    return ApplySoloInput(local);
+                }
+            }
+            if (buffered.TryDequeue(out var next))
+            {
+                if ((next.ActiveSlots & (1 << membership.Slot)) == 0)
+                {
+                    ContinueSolo();
+                    return ApplySoloInput(local);
+                }
+                if (next.PreviousStateChecksum is { } checksum && checksum != 0 && checksum != ComputeChecksum())
+                {
+                    mismatches++;
+                    if (mismatches == 1 || mismatches % 60 == 0)
+                        Console.Error.WriteLine($"online_checksum_mismatch tick={tick} count={mismatches} slot={membership.Slot}");
+                }
+                ApplyInputs(next);
+                return true;
+            }
+            if (Stopwatch.GetElapsedTime(lastPacket, now) >= TimeSpan.FromSeconds(8))
+            {
+                ContinueSolo();
+                return ApplySoloInput(local);
+            }
+            return false;
+        }
+
+        private static uint ComputeChecksum()
+        {
+            var level = Tools.CurLevel;
+            if (level == null || Tools.CurGameData is not NormalGameData)
+                return 0;
+            uint hash = 2166136261;
+            void Add(int value) => hash = unchecked((hash ^ (uint)value) * 16777619);
+            Add(level.CurPhsxStep);
+            foreach (var bob in level.Bobs)
+            {
+                Add((int)bob.MyPlayerIndex);
+                Add((int)MathF.Round(bob.Core.Data.Position.X * 10));
+                Add((int)MathF.Round(bob.Core.Data.Position.Y * 10));
+                Add((int)MathF.Round(bob.Core.Data.Velocity.X * 10));
+                Add((int)MathF.Round(bob.Core.Data.Velocity.Y * 10));
+                Add((bob.Dead ? 1 : 0) | (bob.Dying ? 2 : 0));
+            }
+            return hash | 1;
+        }
+
+        private void UpdateDiagnostics(long now)
+        {
+            nextDiagnostics = now + Stopwatch.Frequency / 4;
+            var sent = stream.SentBytes;
+            var receivedBytes = stream.ReceivedBytes;
+            var interval = diagnosticsAt == 0 ? 1 : Stopwatch.GetElapsedTime(diagnosticsAt, now).TotalSeconds;
+            var upload = (sent - diagnosticsSent) / interval;
+            var download = (receivedBytes - diagnosticsReceived) / interval;
+            diagnosticsAt = now;
+            diagnosticsSent = sent;
+            diagnosticsReceived = receivedBytes;
+            var status = $"Online {(membership.IsHost ? "host" : "guest")}  Tick {tick}  " +
+                $"Received {(membership.IsHost ? tick : received)}  Queue {buffered.Count}  Mismatches {mismatches}  " +
+                $"Up {upload:F0} Down {download:F0} B/s";
+            if (diagnosticsGame != Tools.CurGameData)
+            {
+                diagnosticsGame = Tools.CurGameData;
+                diagnostics = new GUI_Text(status, new Vector2(0, 860), true, Resources.LilFont)
+                {
+                    FixedToCamera = true
+                };
+                diagnosticsGame.AddGameObject(diagnostics);
+            }
+            else
+                diagnostics.MyText.SubstituteText(status);
         }
 
         private bool ApplyFrame()
@@ -131,9 +315,15 @@ namespace CloudberryKingdom
             }
 
             var next = buffered.Dequeue();
-            tick++;
+            ApplyInputs(next);
             if (buffered.Count == 0)
                 exchange = WaitForFrames(new FrameExchange(tick, local));
+            return true;
+        }
+
+        private void ApplyInputs(MatchFrame next)
+        {
+            tick++;
             var disconnected = UpdateRoster(next.ActiveSlots);
             if (disconnected != null)
                 ShowNotice(disconnected);
@@ -141,7 +331,6 @@ namespace CloudberryKingdom
             foreach (var player in membership.Lobby.Players)
                 if ((activeSlots & (1 << player.Slot)) != 0)
                     CoreGamepad.SetOnlineState(player.Slot, ToGamePad(next.Inputs[player.Slot]));
-            return true;
         }
 
         private string UpdateRoster(int nextSlots)
@@ -168,6 +357,9 @@ namespace CloudberryKingdom
         private void ContinueSolo()
         {
             solo = true;
+            if (diagnosticsGame == Tools.CurGameData)
+                diagnostics?.Release();
+            buffered.Clear();
             CloseConnection();
             UpdateRoster(1 << membership.Slot);
             ShowNotice("Connection lost. Continuing solo.");
@@ -276,6 +468,8 @@ namespace CloudberryKingdom
                     game = game.ParentGame;
                 game.EndGame?.Invoke(false);
             }
+            if (diagnosticsGame == Tools.CurGameData)
+                diagnostics?.Release();
             current = null;
             PlayerManager.Players = localPlayers;
             CoreGamepad.Clear();
@@ -286,6 +480,8 @@ namespace CloudberryKingdom
         private void CloseConnection()
         {
             lifetime.Cancel();
+            if (stream != null)
+                _ = stream.Completion.ContinueWith(task => _ = task.Exception, TaskContinuationOptions.OnlyOnFaulted);
             lifetime.Dispose();
             _ = LeaveAsync();
         }

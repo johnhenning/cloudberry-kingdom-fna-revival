@@ -41,3 +41,47 @@ finally
 {
     await client.LeaveAsync(lobby, CancellationToken.None);
 }
+
+using var deadline = new CancellationTokenSource(TimeSpan.FromSeconds(10));
+var stop = deadline.Token;
+var owner = await client.HostAsync("Stream host", LobbyVisibility.Private, stop, CoopMode.Story);
+var guest = await client.JoinByCodeAsync("Stream guest", owner.Lobby.JoinCode!, stop, CoopMode.Story);
+await client.SetReadyAsync(owner, true, stop);
+await client.SetReadyAsync(guest, true, stop);
+await client.StartAsync(owner, new MatchSetup(0, null, Protocol: MatchWire.Version), stop);
+
+var hostStream = new MatchStream(baseAddress, owner, stop);
+var hostFrame = new MatchFrame([new MatchInput(-100, 200, 1), default, default, default], 3);
+if (!hostStream.Send(MatchWire.EncodeFrame(0, hostFrame)))
+    throw new InvalidOperationException("Host frame was not queued.");
+var guestStream = new MatchStream(baseAddress, guest, stop);
+var packet = await ReceiveAsync(guestStream, stop);
+if (packet[0] != MatchWire.Frame || MatchWire.Sequence(packet) != 0 ||
+    !MatchWire.ReadFrame(packet).Inputs.SequenceEqual(hostFrame.Inputs))
+    throw new InvalidOperationException("Guest did not receive the canonical starting frame.");
+
+var guestInput = new MatchInput(120, -300, 7);
+guestStream.Send(MatchWire.EncodeInput(0, guestInput));
+packet = await ReceiveAsync(hostStream, stop);
+if (packet[0] != MatchWire.Input || MatchWire.Slot(packet) != 1 || MatchWire.ReadInput(packet) != guestInput)
+    throw new InvalidOperationException("Guest input did not arrive with its authenticated slot.");
+
+guestStream.Send(MatchWire.EncodeFrame(1, hostFrame));
+await Task.WhenAny(guestStream.Completion, Task.Delay(Timeout.Infinite, stop));
+stop.ThrowIfCancellationRequested();
+_ = guestStream.Completion.Exception;
+if (!hostStream.Send(MatchWire.EncodeFrame(1, hostFrame)) || hostStream.Completion.IsCompleted)
+    throw new InvalidOperationException("Rejecting a guest frame interrupted the host.");
+await client.LeaveAsync(owner, stop);
+
+static async Task<byte[]> ReceiveAsync(MatchStream stream, CancellationToken stop)
+{
+    byte[]? packet;
+    while (!stream.Receive(out packet))
+    {
+        if (stream.Completion.IsCompleted)
+            await stream.Completion;
+        await Task.Delay(5, stop);
+    }
+    return packet!;
+}

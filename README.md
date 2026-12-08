@@ -127,12 +127,11 @@ or Linux client, set `CLOUDBERRY_LOBBY_URL` before launching.
    the Free Play level and starts it. Both games simulate the same level and
    apply the same set of player inputs. Use matching game and server builds.
 
-During a match the server allows a short window for each player's input.
-Missing inputs count as no buttons or movement, and a client can catch up
-after a brief interruption. An inactive player drops out after about three
-seconds while everyone still connected keeps playing. If your game loses
-access to the lobby server, it continues the current level solo. A dropped
-player can join a new lobby for the next match.
+During a match the host advances gameplay at 60 Hz and publishes its chosen
+inputs through the lobby relay. The host keeps playing while it waits for
+remote input. A guest can catch up from recent frames after a brief delay.
+If the host or relay disappears, clients continue the level locally.
+See [online architecture and verification](docs/ONLINE.md).
 
 This preview targets devices on the same LAN. Online Story skips cutscene
 playback and uses temporary player profiles, so this session does not advance

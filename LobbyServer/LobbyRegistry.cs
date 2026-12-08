@@ -126,11 +126,25 @@ internal sealed class LobbyRegistry(TimeProvider clock)
                 : room.Mode != CoopMode.FreePlay || setup.LevelSeed is not { Length: > 0 and <= 2000 })
                 throw new LobbyRequestException(400, "Invalid game setup.");
 
+            if (setup.Protocol is not (0 or MatchWire.Version))
+                throw new LobbyRequestException(400, "Unsupported gameplay protocol.");
+
             foreach (var player in players)
                 player.LastSeen = now;
             room.MatchPlayers = Roster(room);
+            if (setup.Protocol == MatchWire.Version)
+                room.Relay = new MatchRelay();
             room.Match = setup;
             return Snapshot(room, member);
+        }
+    }
+
+    public (MatchRelay Relay, int Slot) GetRelay(Guid id, string token)
+    {
+        lock (gate)
+        {
+            var (room, member) = RequireMember(id, token, clock.GetUtcNow());
+            return (room.Relay ?? throw new LobbyRequestException(409, "The match stream is unavailable."), member.Slot);
         }
     }
 
@@ -140,8 +154,8 @@ internal sealed class LobbyRegistry(TimeProvider clock)
         {
             var now = clock.GetUtcNow();
             var (room, member) = RequireMember(id, token, now);
-            if (room.Match is null)
-                throw new LobbyRequestException(409, "That game has not started.");
+            if (room.Match?.Protocol != 0)
+                throw new LobbyRequestException(409, "The legacy frame exchange is unavailable.");
             if (input.Tick < member.Tick || input.Tick > member.SentThrough + 1)
                 throw new LobbyRequestException(409, "Input frame is out of sequence.");
             if (input.Tick < room.NextTick - FrameHistory)
@@ -291,6 +305,7 @@ internal sealed class LobbyRegistry(TimeProvider clock)
     {
         public CoopMode? Mode { get; } = mode;
         public MatchSetup? Match { get; set; }
+        public MatchRelay? Relay { get; set; }
         // Clients may start at different times and must build the same initial level and roster.
         public LobbyPlayer[]? MatchPlayers { get; set; }
         public Dictionary<int, MatchFrame> Frames { get; } = new();

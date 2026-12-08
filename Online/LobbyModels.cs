@@ -48,12 +48,12 @@ public static class LobbyName
         name.All(value => char.IsAsciiLetterOrDigit(value) || value is ' ' or '-' or '_');
 }
 
-public sealed record MatchSetup(int StoryLevel, string? LevelSeed, int Difficulty = 0, bool MaxLength = false);
+public sealed record MatchSetup(int StoryLevel, string? LevelSeed, int Difficulty = 0, bool MaxLength = false, int Protocol = 0);
 
 public readonly record struct MatchInput(short X, short Y, byte Buttons);
 
 public sealed record FrameExchange(int Tick, MatchInput Input);
 
-public sealed record MatchFrame(MatchInput[] Inputs, int ActiveSlots);
+public sealed record MatchFrame(MatchInput[] Inputs, int ActiveSlots, uint PreviousStateChecksum = 0);
 
 public sealed record FrameBatch(MatchFrame[] Frames);

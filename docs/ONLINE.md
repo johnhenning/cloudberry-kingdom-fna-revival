@@ -51,3 +51,30 @@ authoritative repair. Use reliable events with stable IDs for effects, death,
 respawn, level readiness and transitions. Local prediction and replay should
 call gameplay movement against historical collision proxies and suppress
 effects during replay. Keep interpolated render poses outside gameplay state.
+
+## Verification
+
+Set `CLOUDBERRY_NET_DEBUG=1` before starting the game to see local and
+received ticks, the playback queue and checksum mismatches. The host sends a
+small diagnostic checksum every three ticks. It covers the level physics
+counter, player position and velocity, and death flags. It is a divergence
+signal and does not repair state. The host does not wait for guest inputs.
+
+The automated lobby tests also check authenticated stream routing,
+buffered host frames and rejection of gameplay frames from a guest.
+
+To run the headless game probe on Linux, pass a published game directory
+containing the native libraries and built content and a published lobby
+server DLL. The harness builds its probe into that game directory. The
+following runs a Free Play match with a brief guest outage and a Story
+match with asymmetric latency.
+
+```sh
+python -B tests/multiplayer/run.py /path/to/game /path/to/LobbyServer.dll \
+  /tmp/cloudberry-multiplayer freeplay:busy:2:public story:slow:2:private
+```
+
+The relay adds TCP delivery delays, jitter or a connection cut. Its
+fixed-delay profiles are `baseline`, `rtt30`, `rtt60`, `rtt100`, `rtt150`
+and `rtt250`. The probe compares shared physics ticks and player positions.
+It does not emulate individual IP packet loss or validate native peers.

@@ -367,7 +367,7 @@ namespace CloudberryKingdom
         internal void StartMatch(MatchSetup setup)
         {
             if (starting == null)
-                starting = client.StartAsync(membership, setup, lifetime.Token);
+                starting = client.StartAsync(membership, setup with { Protocol = MatchWire.Version }, lifetime.Token);
         }
 
         private void Launch(LobbyState state)
