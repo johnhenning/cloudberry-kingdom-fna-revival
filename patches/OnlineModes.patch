@@ -1,0 +1,409 @@
+diff --git a/Game/Games/Campaign/CampaignSequence.cs b/Game/Games/Campaign/CampaignSequence.cs
+index 5cd9640..65fbf48 100644
+--- a/Game/Games/Campaign/CampaignSequence.cs
++++ b/Game/Games/Campaign/CampaignSequence.cs
+@@ -76,34 +76,28 @@ namespace CloudberryKingdom
+         int StartLevel = 0;
+         public override void Start(int Chapter)
+         {
+-            CloudberryKingdomGame.PromptForDeviceIfNoneSelected();
+-
+-			CloudberryKingdomGame.SetPresence(CloudberryKingdomGame.Presence.Campaign);
+-
+-			CleanCampaignStats();
++            var start = Chapter < 0 ? PlayerManager.MinPlayerTotalCampaignIndex() + 1 : ChapterStart[Chapter];
++#if SDL2 && NET10_0
++            if (OnlineMatch.Configuring is { } lobby)
++            {
++                lobby.StartMatch(new Online.MatchSetup(start, null));
++                return;
++            }
++#endif
++            StartAtLevel(start);
++        }
+ 
+-			MusicStarted = false;
++        internal void StartAtLevel(int start)
++        {
++            if (start < 0 || start >= Seeds.Count)
++                throw new ArgumentOutOfRangeException(nameof(start));
+ 
++            CloudberryKingdomGame.PromptForDeviceIfNoneSelected();
++            CloudberryKingdomGame.SetPresence(CloudberryKingdomGame.Presence.Campaign);
++            CleanCampaignStats();
++            MusicStarted = false;
+             MyPerfectScoreObject = new PerfectScoreObject(false, true, true);
+-
+-			// Continue at last level reached.
+-			if (Chapter < 0)
+-			{
+-				//int NextChapterStart = ChapterStart.ContainsKey(Chapter + 1) ? ChapterStart[Chapter + 1] : StartLevel + 100000;
+-				//int MaxLevelAttained = PlayerManager.MaxPlayerTotalCampaignIndex() + 1;
+-
+-				//if (MaxLevelAttained > StartLevel && MaxLevelAttained < NextChapterStart)
+-				//    StartLevel = MaxLevelAttained;
+-
+-				StartLevel = PlayerManager.MinPlayerTotalCampaignIndex() + 1;
+-
+-				//StartLevel = 225;
+-			}
+-			else
+-			{
+-				StartLevel = ChapterStart[Chapter];
+-			}
+-
++            StartLevel = start;
+             base.Start(StartLevel);
+         }
+ 
+@@ -410,7 +404,11 @@ namespace CloudberryKingdom
+         {
+             return level =>
+             {
+-				XnaVideo.StartVideo_CanSkipIfWatched_OrCanSkipAfterXseconds(movie, 1.5f);
++#if SDL2 && NET10_0
++                // Video position and skip input follow the local clock.
++                if (!OnlineMatch.IsPlaying)
++#endif
++                    XnaVideo.StartVideo_CanSkipIfWatched_OrCanSkipAfterXseconds(movie, 1.5f);
+ 
+                 ((ActionGameData)level.MyGame).Done = true;
+             };
+diff --git a/Game/Games/MetaGames/StringWorlds/StringWorld.cs b/Game/Games/MetaGames/StringWorlds/StringWorld.cs
+index 1f1d06b..9fb6775 100644
+--- a/Game/Games/MetaGames/StringWorlds/StringWorld.cs
++++ b/Game/Games/MetaGames/StringWorlds/StringWorld.cs
+@@ -584,6 +584,10 @@ namespace CloudberryKingdom
+         }
+ 
+         bool WaitingForNext = false;
++#if SDL2 && NET10_0
++        internal bool WaitingForOnlineLevel =>
++            WaitingForNext && NextLevelSeed != CurLevelSeed && !NextIsReady();
++#endif
+         private void TellGameToBringNext(int delay, GameData game)
+         {
+             if (WaitingForNext) return;
+diff --git a/Game/Level/Make/LevelSeedData.cs b/Game/Level/Make/LevelSeedData.cs
+index ec0f6b7..d85022d 100644
+--- a/Game/Level/Make/LevelSeedData.cs
++++ b/Game/Level/Make/LevelSeedData.cs
+@@ -212,9 +212,26 @@ namespace CloudberryKingdom
+         /// <summary>
+         /// Set default parameters for this LevelSeedData assuming we are about to read in parameters from a string.
+         /// </summary>
++#if SDL2 && NET10_0
++        private static int StableSeedHash(string value)
++        {
++            unchecked
++            {
++                uint hash = 2166136261;
++                foreach (char character in value)
++                    hash = (hash ^ character) * 16777619;
++                return (int)(hash & 0x3fffffff);
++            }
++        }
++#endif
++
+         public void DefaultRead(string str)
+         {
++#if SDL2 && NET10_0
++            int i = OnlineMatch.IsPlaying ? StableSeedHash(str) : Math.Abs(str.GetHashCode());
++#else
+             int i = Math.Abs(str.GetHashCode());
++#endif
+ 
+             // Length
+             Length = PieceLength = (int)(((uint)(i * 997)) % 7000 + 5000);
+@@ -288,7 +305,11 @@ namespace CloudberryKingdom
+                         }
+                         catch
+                         {
++#if SDL2 && NET10_0
++                            Seed = OnlineMatch.IsPlaying ? StableSeedHash(data) : data.GetHashCode();
++#else
+                             Seed = data.GetHashCode();
++#endif
+                         }
+                         break;
+ 
+diff --git a/Game/Menus/TitleScreen/Freeplay/CustomLevel_GUI.cs b/Game/Menus/TitleScreen/Freeplay/CustomLevel_GUI.cs
+index ce338f6..4282f6e 100644
+--- a/Game/Menus/TitleScreen/Freeplay/CustomLevel_GUI.cs
++++ b/Game/Menus/TitleScreen/Freeplay/CustomLevel_GUI.cs
+@@ -118,21 +118,48 @@ namespace CloudberryKingdom
+ 
+         public void StartLevel(LevelSeedData data)
+         {
+-			HelpMenu.CostMultiplier = 1;
+-			HelpMenu.SetCostGrowthType(HelpMenu.CostGrowthTypes.None);
++            var difficulty = DiffList.ListIndex - 1;
++            var maxLength = length.IsMaxed;
++#if SDL2 && NET10_0
++            if (OnlineMatch.Configuring is { } lobby)
++            {
++                lobby.StartMatch(new Online.MatchSetup(0, data.ToString(), difficulty, maxLength));
++                return;
++            }
++#endif
++            LaunchLevel(MyGame, data, difficulty, maxLength);
++        }
+ 
+-			Tools.PlayHappyMusic(MyGame);
++#if SDL2 && NET10_0
++        internal static void StartOnlineLevel(GameData parent, Online.MatchSetup setup)
++        {
++            var data = new LevelSeedData();
++            data.ReadString(setup.LevelSeed);
++            if (data.MyGeometry == LevelGeometry.Down)
++                data.PieceSeeds[0].Style.MyFinalPlatsType = StyleData.FinalPlatsType.DarkBottom;
++            data.PostMake += data.PostMake_StandardLoad;
++            LaunchLevel(parent, data, setup.Difficulty, setup.MaxLength);
++        }
++#endif
+ 
+-            data.PostMake += data.PostMake_EnableLoad;
++        private static void LaunchLevel(GameData parent, LevelSeedData data, int difficulty, bool maxLength)
++        {
++            HelpMenu.CostMultiplier = 1;
++            HelpMenu.SetCostGrowthType(HelpMenu.CostGrowthTypes.None);
++            Tools.PlayHappyMusic(parent);
+ 
+-            PlayerManager.CoinsSpent = -999;
++#if SDL2 && NET10_0
++            if (!OnlineMatch.IsPlaying)
++#endif
++                data.PostMake += data.PostMake_EnableLoad;
+ 
++            PlayerManager.CoinsSpent = -999;
+             GameData game = data.Create();
+-            game.ParentGame = MyGame;
++            game.ParentGame = parent;
+             game.Freeplay = true;
+             game.DefaultHeroType = data.DefaultHeroType;
+-            Difficulty = DiffList.ListIndex - 1;
+-            IsMaxLength = length.IsMaxed;
++            Difficulty = difficulty;
++            IsMaxLength = maxLength;
+         }
+ 
+         public override void OnAdd()
+diff --git a/Game/MainClass/CloudberryKingdom.cs b/Game/MainClass/CloudberryKingdom.cs
+index f0dc70c..39a24e9 100644
+--- a/Game/MainClass/CloudberryKingdom.cs
++++ b/Game/MainClass/CloudberryKingdom.cs
+@@ -53,7 +53,13 @@ namespace CloudberryKingdom
+ 
+         public const string VersionString = "2.0.0000";
+         public const bool CodersEdition = true;
++#if HANDHELD
++        // Handhelds default to the lighter "Anders" scenery (all tilesets -> 3 simple
++        // Anders environments). This is the big perf win on the R36S (full speed).
++        public static bool AndersSwitch = true;
++#else
+         public static bool AndersSwitch = false;
++#endif
+         public static bool BungeeSwitch = true;
+         public const bool AllowReturnToAttractScreen = false;
+ 
+@@ -216,6 +222,9 @@ namespace CloudberryKingdom
+ 
+         public static bool ForFrapsRecording = false;
+ 
++        // Orphaned build flag from the original XNA project ("Digital Day" event build). Normal builds: false.
++        public const bool DigitalDayBuild = false;
++
+ #if DEBUG
+         public static bool AlwaysGiveTutorials = true;
+         public static bool Unlock_Customization = true;
+@@ -232,6 +241,9 @@ namespace CloudberryKingdom
+         public static bool PastPressStart = false;
+         public static bool CanSave()
+         {
++#if SDL2 && NET10_0
++            if (OnlineMatch.IsPlaying) return false;
++#endif
+             if (IsDemo) return false;
+ 
+             if (ChoseNotToSave) return false;
+@@ -462,6 +474,8 @@ namespace CloudberryKingdom
+ 
+                 switch (arg)
+                 {
++                    case "--safe-window": LaunchWindowMode = WindowMode.Windowed; break;
++                    case "--fullscreen": LaunchWindowMode = WindowMode.Fullscreen; break;
+                     case "background_editor": StartAsBackgroundEditor = true; LoadDynamic = true; break;
+                     case "test_level": StartAsTestLevel = true; LoadDynamic = true; break;
+                     case "test_bob_animation": StartAsBobAnimationTest = true; LoadDynamic = false; break;
+@@ -501,6 +515,7 @@ namespace CloudberryKingdom
+         }
+ 
+         static bool ExitingEarly = false;
++        static WindowMode? LaunchWindowMode;
+         public void Initialize()
+         {
+             if (CloudberryKingdomGame.UsingSteam)
+@@ -552,12 +567,10 @@ namespace CloudberryKingdom
+ 
+             if (!rez.Custom)
+             {
+-                rez.Width = 1280;
+-                rez.Height = 720;
++                var display = GraphicsAdapter.DefaultAdapter.CurrentDisplayMode;
++                rez.Width = display.Width;
++                rez.Height = display.Height;
+                 rez.Mode = WindowMode.Borderless;
+-
+-                rez.Width = GraphicsAdapter.DefaultAdapter.CurrentDisplayMode.Width;
+-                rez.Height = GraphicsAdapter.DefaultAdapter.CurrentDisplayMode.Height;
+             }
+ 
+ #if DEBUG || INCLUDE_EDITOR
+@@ -566,6 +579,13 @@ namespace CloudberryKingdom
+             rez.Height = 720;
+ #endif
+ 
++            if (LaunchWindowMode == WindowMode.Windowed)
++            {
++                rez.Width = 1280;
++                rez.Height = 720;
++            }
++            rez.Mode = LaunchWindowMode ?? rez.Mode;
++
+             Resolution = new ResolutionGroup();
+             Resolution.Backbuffer = new IntVector2(rez.Width, rez.Height);
+             Resolution.Bob = new IntVector2(135, 0);
+@@ -574,7 +594,11 @@ namespace CloudberryKingdom
+ 
+             MyGraphicsDeviceManager.PreferredBackBufferWidth = rez.Width;
+             MyGraphicsDeviceManager.PreferredBackBufferHeight = rez.Height;
++#if SDL2
++            MyGraphicsDeviceManager.IsFullScreen = rez.Mode != WindowMode.Windowed;
++#else
+             MyGraphicsDeviceManager.IsFullScreen = rez.Mode == WindowMode.Fullscreen;
++#endif
+ 
+             if (rez.Mode == WindowMode.Windowed)
+             {
+@@ -1112,6 +1136,7 @@ namespace CloudberryKingdom
+         void MouseDraw()
+         {
+             if (!ButtonCheck.MouseInUse) return;
++            if (!WindowInFocus || Tools.GameClass.IsMouseVisible) return;
+             if (MousePointer == null) return;
+ 
+             Vector2 Pos = Tools.MouseWorldPos();
+@@ -1548,6 +1573,20 @@ namespace CloudberryKingdom
+             else if (Tools.PhsxSpeed == 2) Reps = 2;
+             else if (Tools.PhsxSpeed == 3) Reps = 4;
+ 
++#if SDL2 && NET10_0
++            if (OnlineMatch.IsPlaying)
++            {
++                for (int step = 0; step < OnlineMatch.StepsPerDraw && OnlineMatch.AllowStep(); step++)
++                {
++                    PhsxCount++;
++                    PhsxStep();
++                    if (!OnlineMatch.HasBufferedFrames)
++                        break;
++                }
++                return;
++            }
++#endif
++
+             // Do the phsx
+             for (int i = 0; i < Reps; i++)
+             {
+@@ -1740,10 +1779,21 @@ namespace CloudberryKingdom
+             }
+             else
+             {
+-                // The window is active, so
+-                // hide the actual mouse (we draw our own custom mouse in game)
+-                Tools.GameClass.IsMouseVisible = false;
+                 Tools.GameClass.FakeFull();
++                Tools.GameClass.IsMouseVisible = false;
++#if SDL2 && NET10_0
++                if (OperatingSystem.IsMacOS())
++                {
++                    // SDL can expose the system cursor again after a focus or mode change.
++                    if (Environment.GetEnvironmentVariable("FNA_PLATFORM_BACKEND") == "SDL2")
++                    {
++                        if (SDL2.SDL.SDL_ShowCursor(-1) == 1)
++                            SDL2.SDL.SDL_ShowCursor(0);
++                    }
++                    else if (SDL3.SDL.SDL_CursorVisible())
++                        SDL3.SDL.SDL_HideCursor();
++                }
++#endif
+ 
+                 if (FirstActiveFrame)
+                 {
+diff --git a/Game/Menus/TitleScreen/StartMenu_Clouds/StartMenu_Clouds.cs b/Game/Menus/TitleScreen/StartMenu_Clouds/StartMenu_Clouds.cs
+index adf6cad..610eebb 100644
+--- a/Game/Menus/TitleScreen/StartMenu_Clouds/StartMenu_Clouds.cs
++++ b/Game/Menus/TitleScreen/StartMenu_Clouds/StartMenu_Clouds.cs
+@@ -17,7 +17,12 @@ namespace CloudberryKingdom
+ 				return;
+ 			}
+ 
+-			base.MenuGo_Campaign(item);
++#if SDL2 && NET10_0
++            Call(new OnlineLobbyMenu(Online.CoopMode.Story, () => StartLocalCampaign(item),
++                () => new StartMenu_Clouds_Campaign(Title)), 0);
++#else
++            base.MenuGo_Campaign(item);
++#endif
+ 		}
+ 
+         protected override void MenuGo_Options(MenuItem item)
+@@ -94,6 +99,17 @@ namespace CloudberryKingdom
+             Call(new StartMenu_Clouds_CustomLevel(Title));
+         }
+ 
++#if SDL2 && NET10_0
++        private void StartLocalCampaign(MenuItem item) => base.MenuGo_Campaign(item);
++        private void StartLocalFreeplay(MenuItem item) => base.MenuGo_Freeplay(item);
++
++        protected override void MenuGo_Freeplay(MenuItem item)
++        {
++            Call(new OnlineLobbyMenu(Online.CoopMode.FreePlay, () => StartLocalFreeplay(item),
++                () => new StartMenu_Clouds_CustomLevel(Title)), 0);
++        }
++#endif
++
+         protected override void SetItemProperties(MenuItem item)
+         {
+             SetItemProperties_White(item);
+@@ -200,6 +216,7 @@ namespace CloudberryKingdom
+             item.Go = MenuGo_Options;
+             AddItem(item);
+ 
++
+ 			// Exit
+             item = new MenuItem(new Text(Localization.Words.Back, ItemFont, true));
+             item.Name = "Exit";
+@@ -220,9 +237,9 @@ namespace CloudberryKingdom
+ 			_item = MyMenu.FindItemByName("Options"); if (_item != null) { _item.SetPos = new Vector2(0f, -208.472f); _item.MyText.Scale = 0.6517504f; _item.MySelectedText.Scale = 0.6517504f; _item.SelectIconOffset = new Vector2(0f, 0f); }
+ 			_item = MyMenu.FindItemByName("Exit"); if (_item != null) { _item.SetPos = new Vector2(0f, -399.8053f); _item.MyText.Scale = 0.6517504f; _item.MySelectedText.Scale = 0.6517504f; _item.SelectIconOffset = new Vector2(0f, 0f); }
+ 
+-			MyMenu.Pos = new Vector2(-80.55566f, -219.4445f);
++            MyMenu.Pos = new Vector2(-80.55566f, -219.4445f);
+ 
+ 			MyPile.Pos = new Vector2(-27.77734f, -33.33337f);
+         }
+     }
+-}
+\ No newline at end of file
++}
+diff --git a/Game/Menus/TitleScreen/StartMenu_Clouds/StartMenu_Clouds_Simple.cs b/Game/Menus/TitleScreen/StartMenu_Clouds/StartMenu_Clouds_Simple.cs
+index 13c3eda..a28fbd3 100644
+--- a/Game/Menus/TitleScreen/StartMenu_Clouds/StartMenu_Clouds_Simple.cs
++++ b/Game/Menus/TitleScreen/StartMenu_Clouds/StartMenu_Clouds_Simple.cs
+@@ -135,4 +135,4 @@ else if (CloudberryKingdomGame.MainMenuType == MainMenuTypes.WiiU)
+ 			MyMenu.SortByHeight();
+         }
+     }
+-}
+\ No newline at end of file
++}

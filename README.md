@@ -1,7 +1,7 @@
-# Cloudberry Kingdom — FNA Revival (PC / Linux / R36S)
+# Cloudberry Kingdom — FNA Revival
 
 Build tooling and source patches that revive **Cloudberry Kingdom** (Pwnee Studios, 2013)
-on modern **Windows/Linux** via [FNA](https://fna-xna.github.io/), and on the
+on **Windows, macOS, and Linux** via [FNA](https://fna-xna.github.io/), and on the
 **Anbernic R36S** handheld (ArkOS) via the PortMaster FNA-on-Mono runtime.
 
 The original game runs on the long-dead **XNA Framework**, so it won't build or run on a
@@ -14,70 +14,129 @@ cross-platform XNA4 reimplementation) and rebuilds all of its content with an op
 
 ---
 
-## What you get
+## Build targets
 
-| Target | Result |
-|---|---|
-| **Windows** | Self-contained `.exe` (no .NET install needed), Vulkan via FNA3D, optional Inno Setup installer |
-| **Linux** | Same self-contained approach (`linux-x64`); native libs vendored by FNA |
-| **R36S / ArkOS** | A PortMaster port (`cloudberry/` + `.sh`) running on Mono + classic SDL2 FNA + GLES, **full-speed** |
+| Target | Output | Verification |
+|---|---|---|
+| Windows x64 | Self-contained .NET 10 game and lobby server, with windowed and fullscreen launchers | Cross-built and package contents verified. Windows 11 launch pending. |
+| macOS Apple Silicon | Self-contained, ad-hoc signed .NET 10 app bundle in a ZIP | Cross-built, with bundle contents and code signatures verified. Native launch pending. |
+| macOS Intel | The same local packager targets `osx-x64` with `--arch x64` | Packaging option available. Native verification pending. |
+| Linux x64 | Self-contained .NET 10 executable assembled with compiled content and FNA native libraries | Headless game smoke test passed, including fullscreen, lobby navigation, and SDL virtual controller prompts. |
+| R36S / ArkOS | PortMaster package using Mono, SDL2, and GLES | See the original [R36S build guide](docs/R36S.md). |
 
-Everything is reproducible from scripts in [`build/`](build/). The full story of *how* and *why*
-each piece works is in [`docs/TECHNICAL.md`](docs/TECHNICAL.md) (recommended reading).
+The desktop preview includes .NET in its output. Install the SDK on the
+machine that builds it. See [TECHNICAL.md](docs/TECHNICAL.md) for the original
+Revival build and porting details.
 
 ## .NET 10 desktop preview
 
-For the Windows preview, use Git, Python 3.11+, PowerShell 7, the .NET 10 SDK,
-FFmpeg, the MonoGame Content Builder, and the Windows SDK. The Git submodules pin the game's
+### Prepare the desktop source
+
+Use Git, Python 3.11 or newer, and the .NET 10 SDK. The Git submodules pin the game's
 [`2223d1c` revision](https://github.com/PwneeStudios/Cloudberry-Kingdom/tree/2223d1ce996567c2efbd2a35b400287e25f2e215)
 and [FNA 26.12](https://github.com/FNA-XNA/FNA/tree/26.12).
 
 From a Git checkout of Revival, prepare the preview.
 
-```powershell
-py -3 scripts/apply_desktop_preview.py
+```bash
+python3 scripts/apply_desktop_preview.py
 ```
 
-The script initializes both submodules, including FNA's dependencies, and
-applies the patches in the ignored `deps/desktop-game` worktree. Extract the
-[Windows native libraries](https://nightly.link/FNA-XNA/fnalibs-dailies/actions/artifacts/16034056229.zip)
-into `deps/desktop-game/build/fnalibs/`, then build.
+On Windows, run `py -3 scripts/apply_desktop_preview.py`. The script initializes
+both submodules, including FNA's dependencies, and applies the patches in the
+ignored `deps/desktop-game` worktree. If you already have the game and FNA
+cloned as sibling directories, pass your clean game checkout as the script's
+argument.
+
+### Build on Windows
+
+Install PowerShell 7, the Windows SDK, FFmpeg, and the MonoGame Content Builder.
+Extract the pinned [FNA native library archive](https://nightly.link/FNA-XNA/fnalibs-dailies/actions/artifacts/16034056229.zip)
+into `deps/desktop-game/build/fnalibs/`, then run the release script.
 
 ```powershell
 Set-Location deps/desktop-game
 pwsh build/build_release.ps1
 ```
 
-If you use a tooling ZIP or already have the game and FNA cloned as siblings,
-pass your clean game checkout as the script's argument.
+The build writes compiled assets to `Game/BuiltContent` and the playable
+build to `dist/CloudberryKingdom` inside the worktree. Use
+`pwsh build/build_release.ps1 -SkipContent` to reuse existing compiled assets.
+Open `Start-CloudberryKingdom.cmd` for a windowed launch with startup logs,
+or `Start-CloudberryKingdom-Fullscreen.cmd` for fullscreen. You can also
+change fullscreen in the game's Options menu. On ultrawide displays, the
+game keeps a centered 16:9 play area with side bars.
 
-From `dist/CloudberryKingdom`, open `Start-CloudberryKingdom-Fullscreen.cmd`
-for fullscreen or `Start-CloudberryKingdom.cmd` for a windowed launch with
-startup logs. The game's Options menu can also change fullscreen.
+### Build on macOS
 
-The preview uses the active controller to show Xbox, PlayStation, or Nintendo
-Switch button icons. Switch prompts follow the physical button positions used
-by FNA. For example, the bottom face button displays **B** on a Switch Pro
-Controller.
-
-To test **Online Co-op**, run `Start-Lobby-Server.cmd` and leave it running.
-The preview supports private rooms joined by code, a public lobby browser,
-and a ready roster. For another computer on the LAN, run the lobby server
-with `--urls http://<host-LAN-IP>:5050` and set `CLOUDBERRY_LOBBY_URL` to
-that same URL before starting each game client. Networked levels are pending.
-
-On macOS, install the .NET 10 SDK and the Xcode Command Line Tools. Prepare
-the submodules and point the packager at the `BuiltContent` folder from your
-own build.
+Install the Xcode Command Line Tools, prepare the desktop source, and copy
+`Game/BuiltContent` from your local Windows build. From the Revival checkout,
+point the packager at that folder.
 
 ```bash
-python3 scripts/apply_desktop_preview.py
 python3 scripts/build-macos.py --game-repo deps/desktop-game \
   --content /path/to/BuiltContent --output CloudberryKingdom-mac-arm64.zip
 ```
 
-Pass `--arch x64` for an Intel Mac. In the bundle's folder, open
-**Join Windows Lobby.command** to enter the Windows host's LAN URL.
+For an Intel build, pass `--arch x64` and use an output name ending in
+`mac-x64.zip`. Extract the ZIP and open **Cloudberry Kingdom.app**. The Mac
+build uses the system pointer in menus.
+
+### Build on Linux x64
+
+Prepare the desktop source. Copy `Game/BuiltContent` from your local Windows
+build and extract the pinned FNA archive linked above. From the Revival
+checkout, publish the game and add the Linux native libraries and content.
+
+```bash
+dotnet publish deps/desktop-game/Game/Game.Core.csproj -c Release \
+  -r linux-x64 --self-contained true -p:PublishTrimmed=false -o dist/linux-x64
+cp /path/to/fnalibs/lib64/{libSDL3.so.0,libFNA3D.so.0,libFAudio.so.0,libtheorafile.so} dist/linux-x64/
+mkdir -p dist/linux-x64/Content
+cp -R /path/to/BuiltContent/. dist/linux-x64/Content/
+./dist/linux-x64/CloudberryKingdom --safe-window
+```
+
+### Test controllers and LAN co-op
+
+The preview shows Xbox, PlayStation, or Nintendo Switch prompts for the
+active controller. The bottom face button displays **B** on Switch Pro.
+In **Join by Code**, use the D-pad to cycle characters, the confirm button
+to add a character, and Start to join.
+
+On Windows, run `Start-Lobby-Server.cmd` for a same-PC test. For a Windows
+host and a second device on the LAN, run the following in PowerShell from
+the Windows build folder. Substitute the host PC's LAN IPv4 address.
+
+```powershell
+.\LobbyServer\CloudberryKingdom.LobbyServer.exe --urls "http://127.0.0.1:5050;http://192.168.1.50:5050"
+```
+
+Launch the Windows game normally. On macOS, open **Join Windows Lobby.command**
+and enter the Windows PC's IP, IP with port, or full HTTP URL. A bare IP uses
+port 5050. Enter one address, for example `192.168.1.50`. On another Windows
+or Linux client, set `CLOUDBERRY_LOBBY_URL` before launching.
+
+1. On both computers, choose **Story** or **Free Play**, then **Online Co-op**.
+2. Enter your username. **Change Username** lets you edit the name before
+   hosting or joining. The game remembers it on that computer.
+3. Host a **Private Lobby** and share its code, or use **Browse Public Lobbies**
+   for a public room on the same service. The four seats show usernames and
+   ready status.
+4. With at least two players ready, the host chooses a chapter or configures
+   the Free Play level and starts it. Both games simulate the same level and
+   apply the same set of player inputs. Use matching game and server builds.
+
+During a match the host advances gameplay at 60 Hz and publishes its chosen
+inputs through the lobby relay. The host keeps playing while it waits for
+remote input. A guest can catch up from recent frames after a brief delay.
+If the host or relay disappears, clients continue the level locally.
+See [online architecture and verification](docs/ONLINE.md).
+
+This preview targets devices on the same LAN. Online Story skips cutscene
+playback and uses temporary player profiles, so this session does not advance
+local Story progress. The focused desktop game shows its own mouse pointer
+in mouse-driven menus.
 
 Run the lobby service integration tests from the Revival checkout
 with `python -B -m unittest discover -s tests/lobbies -v`.
@@ -107,6 +166,9 @@ PortMaster. See the issue template idea in [`docs/TECHNICAL.md`](docs/TECHNICAL.
 
 ## Prerequisites
 
+These prerequisites apply to the original .NET 8 Windows build. Use the
+[desktop preview steps](#net-10-desktop-preview) for .NET 10.
+
 | Tool | Why | Install (Windows) |
 |---|---|---|
 | **.NET 8 SDK** | build the game (`dotnet`) | `winget install Microsoft.DotNet.SDK.8` |
@@ -132,7 +194,7 @@ Put the platform folders (`x64/`, `lib64/`, `libaarch64/`, `D3D12/`) under `buil
 
 ---
 
-## Quick start (Windows / Linux)
+## Quick start (Windows, .NET 8)
 
 Assuming this repo, `Cloudberry-Kingdom/`, and `FNA/` are siblings:
 

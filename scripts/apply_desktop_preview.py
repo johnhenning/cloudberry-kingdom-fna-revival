@@ -12,8 +12,9 @@ GAME_MODULE = Path("deps/Cloudberry-Kingdom")
 DESKTOP_WORKTREE = ROOT / "deps/desktop-game"
 PATCHES = (
     "Resources.patch", "Tools.patch", "EzSong.patch", "Video.patch",
-    "CloudberryKingdom.patch", "XnaGameClass.patch", "ParticleEmitter.patch",
+    "XnaGameClass.patch", "ParticleEmitter.patch",
     "DesktopPreview.patch", "DotnetCompatibility.patch", "ControllerPrompts.patch",
+    "LobbyInputViewport.patch", "OnlineModes.patch",
 )
 
 
@@ -51,6 +52,7 @@ def prepare(game: Path):
         ROOT / "patches/Game.Core.csproj": game / "Game/Game.Core.csproj",
         ROOT / "desktop/Game.DesktopPreview.props": game / "Game/Game.DesktopPreview.props",
         ROOT / "desktop/OnlineLobbyMenu.cs": game / "Game/Menus/TitleScreen/OnlineLobbyMenu.cs",
+        ROOT / "desktop/OnlineMatch.cs": game / "Game/Menus/TitleScreen/OnlineMatch.cs",
         ROOT / "desktop/ControllerPrompts.cs": game / "Game/Engine/Input/ControllerPrompts.cs",
         ROOT / "global.json": game / "global.json",
     }

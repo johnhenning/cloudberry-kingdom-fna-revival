@@ -1,4 +1,5 @@
 using System;
+using System.IO;
 using System.Net;
 using System.Net.Http;
 using System.Threading;
@@ -10,9 +11,10 @@ namespace CloudberryKingdom
 {
     internal sealed class OnlineLobbyMenu : CkBaseMenu
     {
-        private enum Page { Home, Host, Browse, Code, Room }
+        private enum Page { Mode, Home, Name, Host, Browse, Code, Room }
 
         private const int PageSize = 4;
+        private const string InvalidAddress = "Use the host IP or an address like 192.168.1.50:5050.";
         private readonly CancellationTokenSource lifetime = new CancellationTokenSource();
         private readonly HttpClient http = new HttpClient { Timeout = TimeSpan.FromSeconds(5) };
         private LobbyClient client;
@@ -24,18 +26,77 @@ namespace CloudberryKingdom
         private Text title;
         private Text status;
         private Text code;
+        private Text codeHelp;
         private readonly Text[] roster = new Text[4];
+        private readonly Text[] seatStatus = new Text[4];
+        private QuadClass seatPanels;
+        private readonly CoopMode mode;
+        private readonly Action localPlay;
+        private readonly Func<CkBaseMenu> makeSetupMenu;
+        private static string playerName = LoadName();
+        private CkBaseMenu setupMenu;
+        private Task<LobbyState> starting;
+        private bool transferred;
+        private string ModeName => mode == CoopMode.Story ? "Story" : "Free Play";
+
+        public OnlineLobbyMenu(CoopMode mode, Action localPlay, Func<CkBaseMenu> makeSetupMenu) : base(false)
+        {
+            this.mode = mode;
+            this.localPlay = localPlay;
+            this.makeSetupMenu = makeSetupMenu;
+            Constructor();
+        }
         private GUI_TextBox codeEntry;
         private Task pending;
         private Action complete;
         private DateTimeOffset nextRefresh;
 
-        private static string PlayerName
+        private static string NameFile => Path.Combine(
+            Environment.GetFolderPath(Environment.SpecialFolder.LocalApplicationData),
+            "CloudberryKingdom", "online-name.txt");
+
+        private static string LoadName()
         {
-            get
+            var configured = Environment.GetEnvironmentVariable("CLOUDBERRY_LOBBY_NAME")?.Trim();
+            if (LobbyName.IsValid(configured))
+                return configured;
+            try
             {
-                var name = Environment.GetEnvironmentVariable("CLOUDBERRY_LOBBY_NAME");
-                return string.IsNullOrWhiteSpace(name) ? "Player" : name;
+                if (File.Exists(NameFile))
+                {
+                    var saved = File.ReadAllText(NameFile).Trim();
+                    if (LobbyName.IsValid(saved))
+                        return saved;
+                }
+            }
+            catch (Exception error) when (error is IOException or UnauthorizedAccessException)
+            {
+                Tools.Log($"Could not read the online username: {error.Message}");
+            }
+            return null;
+        }
+
+        private void SaveName()
+        {
+            var name = codeEntry.Text.Trim();
+            if (!LobbyName.IsValid(name))
+            {
+                SetStatus("Use 1 to 24 letters, digits, spaces, hyphens, or underscores.");
+                codeEntry.GetFocus();
+                return;
+            }
+            playerName = name;
+            CloseCodeEntry();
+            ShowPage(Page.Home);
+            try
+            {
+                Directory.CreateDirectory(Path.GetDirectoryName(NameFile));
+                File.WriteAllText(NameFile, name);
+            }
+            catch (Exception error) when (error is IOException or UnauthorizedAccessException)
+            {
+                Tools.Log($"Could not save the online username: {error.Message}");
+                SetStatus("Username set for this session.");
             }
         }
 
@@ -49,23 +110,34 @@ namespace CloudberryKingdom
             MakeDarkBack();
             title = AddText("Online Co-op", 565, .7f);
             code = AddText(null, 400, .55f);
+            codeHelp = AddText(null, -375, .37f);
+            seatPanels = new QuadClass("CharSelectPanels", 1778);
+            seatPanels.Size = new Vector2(1778, 285);
+            seatPanels.Pos = new Vector2(0, 55);
+            seatPanels.Show = false;
+            MyPile.Add(seatPanels);
             for (var slot = 0; slot < roster.Length; slot++)
-                roster[slot] = AddText(null, 255 - 110 * slot, .5f);
-            status = AddText(null, -560, .38f);
+            {
+                float x = 880 * (slot - 1.5f);
+                roster[slot] = AddText(null, 145, .42f);
+                roster[slot].Pos = new Vector2(x, 145);
+                seatStatus[slot] = AddText(null, -20, .34f);
+                seatStatus[slot].Pos = new Vector2(x, -20);
+            }
+            status = AddText(null, -735, .36f);
 
-            var address = Environment.GetEnvironmentVariable("CLOUDBERRY_LOBBY_URL") ?? "http://127.0.0.1:5050";
-            if (Uri.TryCreate(address.TrimEnd('/') + "/", UriKind.Absolute, out var uri)
-                && (uri.Scheme == Uri.UriSchemeHttp || uri.Scheme == Uri.UriSchemeHttps))
+            if (LobbyClient.TryParseAddress(Environment.GetEnvironmentVariable("CLOUDBERRY_LOBBY_URL"), out var uri))
             {
                 http.BaseAddress = uri;
                 client = new LobbyClient(http);
             }
-            ShowPage(Page.Home);
+            ShowPage(Page.Mode);
         }
 
         public override void OnAdd()
         {
             base.OnAdd();
+            Control = -2; // Accept input from controllers before they join a local player slot.
             RenderPage();
             SlideIn(0);
             ButtonCheck.PreventInput();
@@ -91,7 +163,7 @@ namespace CloudberryKingdom
         {
             page = next;
             redraw = true;
-            SetStatus(null);
+            SetStatus(client == null && next is not (Page.Mode or Page.Name) ? InvalidAddress : null);
         }
 
         private static void SetOptionalText(Text label, string value)
@@ -110,16 +182,38 @@ namespace CloudberryKingdom
             ItemPos = new Vector2(0, 250);
             PosAdd = new Vector2(0, -115);
             SetOptionalText(code, null);
-            foreach (var row in roster)
-                SetOptionalText(row, null);
+            SetOptionalText(codeHelp, null);
+            seatPanels.Show = page == Page.Room;
+            for (var slot = 0; slot < roster.Length; slot++)
+            {
+                SetOptionalText(roster[slot], null);
+                SetOptionalText(seatStatus[slot], null);
+            }
 
             switch (page)
             {
+                case Page.Mode:
+                    title.SubstituteText(ModeName);
+                    AddChoice("Local Play", () =>
+                    {
+                        ReturnToCaller();
+                        MyGame.WaitThenDo(1, localPlay);
+                    });
+                    AddChoice("Online Co-op", () => ShowPage(playerName == null ? Page.Name : Page.Home));
+                    break;
+                case Page.Name:
+                    title.SubstituteText("Online Username");
+                    SetOptionalText(code, "Choose the name other players will see");
+                    SetOptionalText(codeHelp, "Type a name and press Enter. On controller, use D-pad and Start.");
+                    OpenEntry(true);
+                    break;
                 case Page.Home:
-                    title.SubstituteText("Online Co-op");
+                    title.SubstituteText($"{ModeName} Online Co-op");
+                    SetOptionalText(code, $"Username  {playerName}");
                     AddChoice("Host a Lobby", () => ShowPage(Page.Host));
                     AddChoice("Join by Code", () => ShowPage(Page.Code));
                     AddChoice("Browse Public Lobbies", Browse);
+                    AddChoice("Change Username", () => ShowPage(Page.Name));
                     break;
                 case Page.Host:
                     title.SubstituteText("Host a Lobby");
@@ -134,16 +228,20 @@ namespace CloudberryKingdom
                 case Page.Code:
                     title.SubstituteText("Join by Code");
                     SetOptionalText(code, "Enter the six-character code");
-                    OpenCodeEntry();
+                    SetOptionalText(codeHelp, "D-pad up/down changes a character. Confirm adds one. Start joins.");
+                    OpenEntry(false);
                     break;
                 case Page.Room:
-                    title.SubstituteText(membership.Lobby.Visibility == LobbyVisibility.Private
-                        ? "Private Lobby" : "Public Lobby");
+                    title.SubstituteText($"{ModeName}  {membership.Lobby.Visibility} Lobby");
                     RenderRoom();
-                    ItemPos = new Vector2(0, -210);
+                    ItemPos = new Vector2(0, -290);
+                    PosAdd = new Vector2(0, -100);
                     AddChoice("Toggle Ready", ToggleReady);
                     if (membership.IsHost)
+                    {
+                        AddChoice(mode == CoopMode.Story ? "Choose Chapter" : "Set Up Level", OpenSetup);
                         AddChoice("Copy Lobby Code", CopyLobbyCode);
+                    }
                     break;
             }
             AddChoice(page == Page.Room ? "Leave Lobby" : "Back", Back);
@@ -159,7 +257,7 @@ namespace CloudberryKingdom
             {
                 var listing = listings[index];
                 AddChoice($"{listing.HostName}  {listing.PlayerCount}/{listing.Capacity}",
-                    () => Run(token => client.JoinPublicAsync(PlayerName, listing.Id, token), Joined, "Joining lobby..."));
+                    () => Run(token => client.JoinPublicAsync(playerName, listing.Id, token, mode), Joined, "Joining lobby..."));
             }
 
             if (listingOffset > 0)
@@ -174,7 +272,7 @@ namespace CloudberryKingdom
             redraw = true;
         }
 
-        private void Browse() => Run(token => client.BrowseAsync(token), result =>
+        private void Browse() => Run(token => client.BrowseAsync(token, mode), result =>
         {
             listings = result;
             listingOffset = 0;
@@ -182,21 +280,26 @@ namespace CloudberryKingdom
         }, "Loading public lobbies...");
 
         private void Host(LobbyVisibility visibility) =>
-            Run(token => client.HostAsync(PlayerName, visibility, token), Joined, "Creating lobby...");
+            Run(token => client.HostAsync(playerName, visibility, token, mode), Joined, "Creating lobby...");
 
-        private void OpenCodeEntry()
+        private void OpenEntry(bool editName)
         {
             MyMenu.Active = false;
-            codeEntry = new GUI_TextBox("_", Vector2.Zero)
+            codeEntry = new GUI_TextBox(editName ? playerName ?? "_" : "_", Vector2.Zero, Vector2.One, .65f)
             {
                 Control = Control,
-                MaxLength = 6,
+                MaxLength = editName ? LobbyName.MaxLength : LobbyCode.Length,
+                GamepadAlphabet = editName ? LobbyName.Alphabet : LobbyCode.Alphabet,
                 FixedToCamera = false
             };
             codeEntry.Pos.SetCenter(Pos);
             codeEntry.Pos.RelVal = new Vector2(0, 115);
-            codeEntry.OnEnter += () => Run(
-                token => client.JoinByCodeAsync(PlayerName, codeEntry.Text.Trim('_'), token), Joined, "Joining lobby...");
+            if (editName)
+                codeEntry.OnEnter += SaveName;
+            else
+                codeEntry.OnEnter += () => Run(
+                    token => client.JoinByCodeAsync(playerName, codeEntry.Text.Trim('_'), token, mode),
+                    Joined, "Joining lobby...");
             codeEntry.OnEscape += Back;
             MyGame.AddGameObject(codeEntry);
         }
@@ -220,17 +323,72 @@ namespace CloudberryKingdom
 
         private void RenderRoom()
         {
-            SetOptionalText(code, membership.Lobby.JoinCode is { } joinCode ? $"Join code  {joinCode}" : "Free Play lobby");
-            foreach (var row in roster)
-                SetOptionalText(row, null);
-            foreach (var member in membership.Lobby.Players)
+            SetOptionalText(code, membership.Lobby.JoinCode is { } joinCode
+                ? $"Join code  {joinCode}"
+                : "Waiting for the host to start");
+            for (var slot = 0; slot < roster.Length; slot++)
             {
-                if (member.Slot < 0 || member.Slot >= roster.Length)
-                    continue;
-                string role = member.Slot == 0 ? "  Host" : "";
-                string ready = member.Ready ? "  Ready" : "  Waiting";
-                SetOptionalText(roster[member.Slot], $"{member.Slot + 1}  {member.Name}{role}{ready}");
+                var member = Array.Find(membership.Lobby.Players, player => player.Slot == slot);
+                SetOptionalText(roster[slot], member?.Name ?? "Open Slot");
+                roster[slot].Scale = .42f;
+                var width = roster[slot].GetWorldWidth();
+                if (width > 700)
+                    roster[slot].Scale *= 700 / width;
+                string role = slot == 0 ? "Host  " : "";
+                if (slot == membership.Slot)
+                    role += "You  ";
+                SetOptionalText(seatStatus[slot], member == null ? null :
+                    role + (member.Ready ? "Ready" : "Waiting"));
             }
+        }
+
+        private void OpenSetup()
+        {
+            var players = membership.Lobby.Players;
+            if (players.Length < 2 || Array.Exists(players, player => !player.Ready))
+            {
+                SetStatus("At least two players must be ready.");
+                return;
+            }
+            setupMenu = makeSetupMenu();
+            OnlineMatch.Configuring = this;
+            Hide();
+            Call(setupMenu, 0);
+        }
+
+        public override void OnReturnTo()
+        {
+            if (OnlineMatch.Configuring == this)
+                OnlineMatch.Configuring = null;
+            setupMenu = null;
+            base.OnReturnTo();
+        }
+
+        internal void StartMatch(MatchSetup setup)
+        {
+            if (starting == null)
+                starting = client.StartAsync(membership, setup with { Protocol = MatchWire.Version }, lifetime.Token);
+        }
+
+        private void Launch(LobbyState state)
+        {
+            if (transferred)
+                return;
+            transferred = true;
+            OnlineMatch.Configuring = null;
+            Hide();
+            setupMenu?.Hide();
+            OnlineMatch.Launch(client, http, membership with { Lobby = state }, MyGame, ReturnFromMatch);
+        }
+
+        private void ReturnFromMatch(string error)
+        {
+            transferred = false;
+            setupMenu?.Release();
+            setupMenu = null;
+            ReturnToCaller();
+            if (error != null)
+                OnlineMatch.ShowError(MyGame, error);
         }
 
         private void CopyLobbyCode()
@@ -243,7 +401,10 @@ namespace CloudberryKingdom
         private void UpdateRoom(LobbyState state)
         {
             membership = membership with { Lobby = state };
-            RenderRoom();
+            if (state.Match != null)
+                Launch(state);
+            else
+                RenderRoom();
         }
 
         private void ToggleReady()
@@ -257,8 +418,13 @@ namespace CloudberryKingdom
         {
             if (pending != null)
                 return;
-            if (page == Page.Home)
+            if (page == Page.Mode)
                 ReturnToCaller();
+            else if (page == Page.Home || page == Page.Name)
+            {
+                CloseCodeEntry();
+                ShowPage(page == Page.Name && playerName != null ? Page.Home : Page.Mode);
+            }
             else if (page == Page.Room)
                 Run(async token =>
                 {
@@ -285,7 +451,7 @@ namespace CloudberryKingdom
                 return;
             if (client == null)
             {
-                SetStatus("The lobby service address is invalid.");
+                SetStatus(InvalidAddress);
                 codeEntry?.GetFocus();
                 return;
             }
@@ -305,6 +471,21 @@ namespace CloudberryKingdom
 
         protected override void MyPhsxStep()
         {
+            if (starting is { IsCompleted: true })
+            {
+                var start = starting;
+                starting = null;
+                try
+                {
+                    Launch(start.GetAwaiter().GetResult());
+                }
+                catch (Exception error)
+                {
+                    setupMenu?.ReturnToCaller();
+                    SetStatus(error is LobbyServiceException ? error.Message : "Could not start the game.");
+                }
+            }
+
             if (pending is { IsCompleted: true })
             {
                 pending = null;
@@ -317,14 +498,17 @@ namespace CloudberryKingdom
                 catch (LobbyServiceException exception)
                 {
                     if (page == Page.Room && exception.StatusCode is HttpStatusCode.NotFound or HttpStatusCode.Forbidden)
+                    {
+                        setupMenu?.ReturnToCaller();
                         ReturnHome();
+                    }
                     SetStatus(exception.Message);
                     codeEntry?.GetFocus();
                 }
                 catch (Exception exception) when (exception is HttpRequestException or OperationCanceledException
                     or System.Text.Json.JsonException or NotSupportedException)
                 {
-                    SetStatus("Could not reach the lobby service.");
+                    SetStatus($"Could not reach {http.BaseAddress.GetLeftPart(UriPartial.Authority)}.");
                     codeEntry?.GetFocus();
                 }
             }
@@ -332,7 +516,7 @@ namespace CloudberryKingdom
             if (redraw)
                 RenderPage();
 
-            if (Active && page == Page.Room && pending == null && DateTimeOffset.UtcNow >= nextRefresh)
+            if ((Active || setupMenu != null) && !transferred && page == Page.Room && pending == null && DateTimeOffset.UtcNow >= nextRefresh)
             {
                 nextRefresh = DateTimeOffset.UtcNow.AddSeconds(2);
                 Run(token => client.RefreshAsync(membership, token), UpdateRoom, null);
@@ -343,9 +527,12 @@ namespace CloudberryKingdom
         protected override void ReleaseBody()
         {
             CloseCodeEntry();
+            if (OnlineMatch.Configuring == this)
+                OnlineMatch.Configuring = null;
             lifetime.Cancel();
             lifetime.Dispose();
-            http.Dispose();
+            if (!transferred)
+                http.Dispose();
             base.ReleaseBody();
         }
     }
