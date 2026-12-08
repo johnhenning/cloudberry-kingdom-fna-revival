@@ -1,21 +1,3 @@
-diff --git a/Game/Engine/Input/CoreInput.cs b/Game/Engine/Input/CoreInput.cs
-index a6cc36b..a5e35ac 100644
---- a/Game/Engine/Input/CoreInput.cs
-+++ b/Game/Engine/Input/CoreInput.cs
-@@ -41,6 +41,13 @@ namespace CoreEngine
- #endif
-         }
- 
-+#if SDL2 && NET10_0
-+        internal static void SetOnlineState(int slot, GamePadState state)
-+        {
-+            GamepadState[slot] = state;
-+        }
-+#endif
-+
-         public static void Clear()
-         {
-             GamepadState[0] = new GamePadState();
 diff --git a/Game/Games/Campaign/CampaignSequence.cs b/Game/Games/Campaign/CampaignSequence.cs
 index 5cd9640..65fbf48 100644
 --- a/Game/Games/Campaign/CampaignSequence.cs
