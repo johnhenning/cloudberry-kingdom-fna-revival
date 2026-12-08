@@ -1,0 +1,9 @@
+<Project>
+  <PropertyGroup>
+    <TargetFramework>net10.0</TargetFramework>
+  </PropertyGroup>
+  <ItemGroup>
+    <ProjectReference Include="../Online/CloudberryKingdom.Online.csproj" />
+    <Compile Include="Menus/TitleScreen/OnlineLobbyMenu.cs" />
+  </ItemGroup>
+</Project>
