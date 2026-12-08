@@ -1,0 +1,53 @@
+# Online co-op networking
+
+## Audit
+
+The lobby service authenticates slots and distributes match setup. The legacy
+gameplay endpoint exchanges immutable input frames over HTTP. Each game waits
+for the next response in its draw-driven physics loop. Missing input can
+be replaced with neutral input, but even the host's pad traverses the relay
+before affecting gameplay. Client catch-up is bounded by render cadence.
+
+Local co-op uses the same Level and GameData for every Bob. GameData creates
+and removes Bobs from the player slots and rebuilds them at level transitions.
+Level advances blocks and hazards, Bobs, collisions and object interactions in
+an established order. A death calls back into GameData and can trigger statistics,
+effects and shared reset logic. Checkpoints affect the level piece and the
+starting positions and clocks used by reset. Campaign loading swaps in a new
+GameData. These paths are shared with local play and should remain intact.
+
+Generation already accepts seeds and mode parameters. Desktop online code
+avoids process-randomized string hashing for seed fallbacks. That does not
+establish cross-platform determinism. Physics uses floating-point state,
+multiple clocks and mutable collision/contact state. Character-specific
+fields, object state, RNG, replay records and queued game actions extend
+beyond the player's position and velocity.
+
+## Architecture and trade-offs
+
+Keep the existing lobby and use a host-owned tick stream for gameplay. The
+host samples its pad and the latest inputs from authenticated remote slots.
+The host steps the existing game at 60 Hz using a monotonic accumulator.
+A stalled socket or absent peer must never hold up that step. Changes to
+membership and chosen input are included in the host's ordered tick stream.
+Guests consume that stream using the existing game and can catch up from
+a bounded history. Keep the old HTTP exchange available for legacy sessions.
+
+A WebSocket is a dependency-free first transport for the desktop relay.
+It shares the lobby's address, credentials and TLS configuration. The relay
+permits one connection per slot and bounds outbound queues and replay.
+WebSockets provide reliable, ordered delivery. A later snapshot transport
+needs independently sequenced delivery for transient state to avoid TCP
+head-of-line blocking. This version has no host migration. If the host
+or relay goes away, clients can continue the level locally.
+
+The host-owned input stream is an incremental compatibility stage. Guests
+still replay gameplay. A player-pose message by itself cannot restore the
+state required for collision prediction. The next boundary is an explicit
+world snapshot covering player controllers, hazard/platform clocks and
+contact state, interactive objects, campaign/checkpoint state and RNG.
+Establish stable object IDs and generation/version hashes before enabling
+authoritative repair. Use reliable events with stable IDs for effects, death,
+respawn, level readiness and transitions. Local prediction and replay should
+call gameplay movement against historical collision proxies and suppress
+effects during replay. Keep interpolated render poses outside gameplay state.
