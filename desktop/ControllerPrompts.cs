@@ -34,6 +34,7 @@ namespace CloudberryKingdom
                 {
                     activePlayer = player;
                     ButtonCheck.ControllerInUse = true;
+                    ButtonCheck.MouseInUse = false;
                 }
             }
 

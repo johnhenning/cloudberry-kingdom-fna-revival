@@ -24,6 +24,7 @@ namespace CloudberryKingdom
         private Text title;
         private Text status;
         private Text code;
+        private Text codeHelp;
         private readonly Text[] roster = new Text[4];
         private GUI_TextBox codeEntry;
         private Task pending;
@@ -49,6 +50,7 @@ namespace CloudberryKingdom
             MakeDarkBack();
             title = AddText("Online Co-op", 565, .7f);
             code = AddText(null, 400, .55f);
+            codeHelp = AddText(null, -375, .37f);
             for (var slot = 0; slot < roster.Length; slot++)
                 roster[slot] = AddText(null, 255 - 110 * slot, .5f);
             status = AddText(null, -560, .38f);
@@ -66,6 +68,7 @@ namespace CloudberryKingdom
         public override void OnAdd()
         {
             base.OnAdd();
+            Control = -2; // Accept input from controllers before they join a local player slot.
             RenderPage();
             SlideIn(0);
             ButtonCheck.PreventInput();
@@ -110,6 +113,7 @@ namespace CloudberryKingdom
             ItemPos = new Vector2(0, 250);
             PosAdd = new Vector2(0, -115);
             SetOptionalText(code, null);
+            SetOptionalText(codeHelp, null);
             foreach (var row in roster)
                 SetOptionalText(row, null);
 
@@ -134,6 +138,7 @@ namespace CloudberryKingdom
                 case Page.Code:
                     title.SubstituteText("Join by Code");
                     SetOptionalText(code, "Enter the six-character code");
+                    SetOptionalText(codeHelp, "D-pad up/down changes a character. Confirm adds one. Start joins.");
                     OpenCodeEntry();
                     break;
                 case Page.Room:
@@ -190,7 +195,8 @@ namespace CloudberryKingdom
             codeEntry = new GUI_TextBox("_", Vector2.Zero)
             {
                 Control = Control,
-                MaxLength = 6,
+                MaxLength = LobbyCode.Length,
+                GamepadAlphabet = LobbyCode.Alphabet,
                 FixedToCamera = false
             };
             codeEntry.Pos.SetCenter(Pos);

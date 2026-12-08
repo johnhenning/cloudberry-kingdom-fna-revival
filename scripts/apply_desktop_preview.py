@@ -14,6 +14,7 @@ PATCHES = (
     "Resources.patch", "Tools.patch", "EzSong.patch", "Video.patch",
     "CloudberryKingdom.patch", "XnaGameClass.patch", "ParticleEmitter.patch",
     "DesktopPreview.patch", "DotnetCompatibility.patch", "ControllerPrompts.patch",
+    "LobbyInputViewport.patch",
 )
 
 

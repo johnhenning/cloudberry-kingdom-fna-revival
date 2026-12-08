@@ -16,5 +16,5 @@ jobs:
       - uses: actions/setup-dotnet@0f4a354dd5547a28c70b7853dbd95d5b67886e73 # v6.1.0
         with:
           dotnet-version: '10.0.x'
-      - run: git apply --numstat patches/DesktopPreview.patch patches/DotnetCompatibility.patch patches/ControllerPrompts.patch
+      - run: git apply --numstat patches/*.patch
       - run: python3 -B -m unittest discover -s tests/lobbies -v

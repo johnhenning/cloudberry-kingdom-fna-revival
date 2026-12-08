@@ -2,6 +2,12 @@ namespace CloudberryKingdom.Online;
 
 public enum LobbyVisibility { Private, Public }
 
+public static class LobbyCode
+{
+    public const int Length = 6;
+    public const string Alphabet = "ABCDEFGHJKLMNPQRSTUVWXYZ23456789";
+}
+
 public sealed record CreateLobby(string Name, LobbyVisibility Visibility);
 
 public sealed record JoinByCode(string Name, string Code);

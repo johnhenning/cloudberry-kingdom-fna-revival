@@ -1,0 +1,203 @@
+diff --git a/Game/Engine/GameTools/Tools.cs b/Game/Engine/GameTools/Tools.cs
+index 5929456..3317ad0 100644
+--- a/Game/Engine/GameTools/Tools.cs
++++ b/Game/Engine/GameTools/Tools.cs
+@@ -816,6 +816,10 @@ public static Thread EasyThread(int affinity, string name, Action action)
+         public static Vector2 MousePos
+         {
+-            get { return new Vector2(Mouse.X, Mouse.Y) / Tools.Render.SpriteScaling; }
+-            set { XnaInput.Mouse.SetPosition((int)(value.X * Tools.Render.SpriteScaling), (int)(value.Y * Tools.Render.SpriteScaling)); }
++            get { return Render.ToGamePixels(new Vector2(Mouse.X, Mouse.Y)); }
++            set
++            {
++                var position = Render.ToBackBufferPixels(value);
++                XnaInput.Mouse.SetPosition((int)position.X, (int)position.Y);
++            }
+         }
+ 
+@@ -2317,3 +2321,3 @@ public static Thread EasyThread(int affinity, string name, Action action)
+         }
+     }
+-}
+\ No newline at end of file
++}
+diff --git a/Game/Engine/Graphics/MainRender.cs b/Game/Engine/Graphics/MainRender.cs
+index 79d36c0..2c002ed 100644
+--- a/Game/Engine/Graphics/MainRender.cs
++++ b/Game/Engine/Graphics/MainRender.cs
+@@ -1,3 +1,4 @@
+-﻿using Microsoft.Xna.Framework.Graphics;
++﻿using Microsoft.Xna.Framework;
++using Microsoft.Xna.Framework.Graphics;
+ 
+ using CloudberryKingdom;
+@@ -8,5 +9,6 @@ namespace CoreEngine
+     {
+         GraphicsDevice MyGraphicsDevice;
+-        public float SpriteScaling = 1f;
++        private const float GameWidth = 1280f;
++        private const float GameHeight = 720f;
+ 
+         public Viewport MainViewport;
+@@ -45,20 +47,40 @@ namespace CoreEngine
+         public void MakeInnerViewport()
+         {
+-            float targetAspectRatio = 1280f / 720f;
+-            // figure out the largest area that fits in this resolution at the desired aspect ratio
+-            int width = MyGraphicsDevice.PresentationParameters.BackBufferWidth;
+-            SpriteScaling = width / 1280f;
+-            int height = (int)(width / targetAspectRatio + .5f);
+-            if (height > MyGraphicsDevice.PresentationParameters.BackBufferHeight)
++            var parameters = MyGraphicsDevice.PresentationParameters;
++            int width = parameters.BackBufferWidth;
++            int height = parameters.BackBufferHeight;
++            int displayWidth = width;
++            int displayHeight = height;
++#if SDL2
++            if (parameters.IsFullScreen)
+             {
+-                height = MyGraphicsDevice.PresentationParameters.BackBufferHeight;
+-                width = (int)(height * targetAspectRatio + .5f);
++                var bounds = Tools.GameClass.Window.ClientBounds;
++                if (bounds.Width > 0 && bounds.Height > 0)
++                {
++                    displayWidth = bounds.Width;
++                    displayHeight = bounds.Height;
++                }
+             }
++#endif
++            MainViewport = MyGraphicsDevice.Viewport = FitViewport(width, height, displayWidth, displayHeight);
++        }
+ 
+-            // set up the new viewport centered in the backbuffer
+-            MainViewport = MyGraphicsDevice.Viewport = new Viewport
++        internal static Viewport FitViewport(int bufferWidth, int bufferHeight, int displayWidth, int displayHeight)
++        {
++            // FNA can stretch the backbuffer to the desktop. Fit 16:9 in display space
++            // and express that rectangle in backbuffer pixels.
++            float aspectInBuffer = GameWidth / GameHeight * (displayHeight / (float)bufferHeight)
++                / (displayWidth / (float)bufferWidth);
++            int width = bufferWidth;
++            int height = (int)(width / aspectInBuffer + .5f);
++            if (height > bufferHeight)
+             {
+-                X = MyGraphicsDevice.PresentationParameters.BackBufferWidth / 2 - width / 2,
+-                Y = MyGraphicsDevice.PresentationParameters.BackBufferHeight / 2 - height / 2,
++                height = bufferHeight;
++                width = (int)(height * aspectInBuffer + .5f);
++            }
++            return new Viewport
++            {
++                X = (bufferWidth - width) / 2,
++                Y = (bufferHeight - height) / 2,
+                 Width = width,
+                 Height = height,
+@@ -68,4 +90,20 @@ namespace CoreEngine
+         }
+ 
++        public Vector2 ToGamePixels(Vector2 position)
++        {
++            if (MainViewport.Width <= 0 || MainViewport.Height <= 0)
++                return position;
++            return new Vector2((position.X - MainViewport.X) * GameWidth / MainViewport.Width,
++                               (position.Y - MainViewport.Y) * GameHeight / MainViewport.Height);
++        }
++
++        public Vector2 ToBackBufferPixels(Vector2 position)
++        {
++            if (MainViewport.Width <= 0 || MainViewport.Height <= 0)
++                return position;
++            return new Vector2(MainViewport.X + position.X * MainViewport.Width / GameWidth,
++                               MainViewport.Y + position.Y * MainViewport.Height / GameHeight);
++        }
++
+         /// <summary>
+         /// Ends the SpriteBatch, if in use, and resets standard render states.
+@@ -83,3 +121,3 @@ namespace CoreEngine
+         }
+     }
+-}
+\ No newline at end of file
++}
+diff --git a/Game/Engine/Input/ButtonCheck.cs b/Game/Engine/Input/ButtonCheck.cs
+index 201a2dc..35b0374 100644
+--- a/Game/Engine/Input/ButtonCheck.cs
++++ b/Game/Engine/Input/ButtonCheck.cs
+@@ -222,6 +222,7 @@ namespace CloudberryKingdom
+             if (Tools.CurLevel != null && !Tools.CurLevel.AutoSkip)
+             {
+-                Tools.DeltaMouse = Tools.ToWorldCoordinates(new Vector2(Tools.Mouse.X, Tools.Mouse.Y), Tools.CurLevel.MainCamera) -
+-                                   Tools.ToWorldCoordinates(new Vector2(Tools.PrevMouse.X, Tools.PrevMouse.Y), Tools.CurLevel.MainCamera);
++                var previous = Tools.Render.ToGamePixels(new Vector2(Tools.PrevMouse.X, Tools.PrevMouse.Y));
++                Tools.DeltaMouse = Tools.ToWorldCoordinates(Tools.MousePos, Tools.CurLevel.MainCamera) -
++                                   Tools.ToWorldCoordinates(previous, Tools.CurLevel.MainCamera);
+             }
+             Tools.RawDeltaMouse = new Vector2(Tools.Mouse.X, Tools.Mouse.Y) -
+diff --git a/Game/UI/GameObjects/GUI_TextBox.cs b/Game/UI/GameObjects/GUI_TextBox.cs
+index 8f058f1..dc1237e 100644
+--- a/Game/UI/GameObjects/GUI_TextBox.cs
++++ b/Game/UI/GameObjects/GUI_TextBox.cs
+@@ -192,17 +192,17 @@ namespace CloudberryKingdom
+         bool UsingGamepad = true;
+         bool BackspacePressed = false;
++        public string GamepadAlphabet;
++        int lastGamepadDirection;
++        int nextGamepadRepeat;
+         void GamepadInteract()
+         {
+             int control = Control;
+-            if (control < 0 || control > 3)
++            if (control < -2 || control > 3)
+             {
+                 control = -1;
+             }
+-            else
++            else if (control >= 0 && !PlayerManager.Players[control].Exists)
+             {
+-                if (!PlayerManager.Players[control].Exists)
+-                {
+-                    control = -1;
+-                }
++                control = -1;
+             }
+ 
+@@ -266,14 +266,18 @@ namespace CloudberryKingdom
+ 			if (ButtonCheck.ControllerInUse)
+ 			{
+-				var dir = ButtonCheck.GetDir(control);
+-
+-				if (Tools.TheGame.DrawCount % 7 == 0 && Math.Abs(dir.Y) > .5 && !ButtonCheck.State(ControllerButtons.A, -1).Down)
++                var dir = ButtonCheck.GetDir(control);
++                int direction = Math.Abs(dir.Y) > .5f ? Math.Sign(dir.Y) : 0;
++                int frame = Tools.TheGame.DrawCount;
++                if (direction != 0 && !ButtonCheck.State(ControllerButtons.A, control).Down &&
++                    (direction != lastGamepadDirection || frame >= nextGamepadRepeat))
+ 				{
+-					if (dir.Y > 0) Text = Text.Substring(0, Length - 1) + IncrChar(c);
+-					if (dir.Y < 0) Text = Text.Substring(0, Length - 1) + DecrChar(c);
+-
++                    Text = Text.Substring(0, Length - 1) + CycleGamepadCharacter(c, direction);
++                    nextGamepadRepeat = frame + (direction == lastGamepadDirection ? 7 : 18);
+ 					Recenter();
+ 				}
++                lastGamepadDirection = direction;
+ 			}
++            else
++                lastGamepadDirection = 0;
+         }
+ 
+@@ -445,4 +449,14 @@ namespace CloudberryKingdom
+ #endif
+ 
++        private char CycleGamepadCharacter(char value, int direction)
++        {
++            if (string.IsNullOrEmpty(GamepadAlphabet))
++                return direction > 0 ? IncrChar(value) : DecrChar(value);
++            int current = GamepadAlphabet.IndexOf(char.ToUpperInvariant(value));
++            if (current < 0)
++                return direction > 0 ? GamepadAlphabet[0] : GamepadAlphabet[GamepadAlphabet.Length - 1];
++            return GamepadAlphabet[(current + direction + GamepadAlphabet.Length) % GamepadAlphabet.Length];
++        }
++
+         char IncrChar(char c)
+         {

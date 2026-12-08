@@ -7,8 +7,6 @@ internal sealed class LobbyRegistry(TimeProvider clock)
 {
     private const int Capacity = 4;
     private const int MaxLobbies = 500;
-    private const int CodeLength = 6;
-    private const string CodeAlphabet = "ABCDEFGHJKLMNPQRSTUVWXYZ23456789";
     private static readonly TimeSpan IdleTimeout = TimeSpan.FromSeconds(90);
 
     private readonly object gate = new();
@@ -29,7 +27,7 @@ internal sealed class LobbyRegistry(TimeProvider clock)
                 throw new LobbyRequestException(503, "The lobby service is full. Try again later.");
 
             string code;
-            do { code = RandomNumberGenerator.GetString(CodeAlphabet, CodeLength); }
+            do { code = RandomNumberGenerator.GetString(LobbyCode.Alphabet, LobbyCode.Length); }
             while (codes.ContainsKey(code));
 
             var room = new Room(Guid.NewGuid(), request.Visibility, code);
@@ -60,7 +58,7 @@ internal sealed class LobbyRegistry(TimeProvider clock)
     {
         var name = ValidateName(request.Name);
         var code = request.Code?.Trim().ToUpperInvariant();
-        if (code is not { Length: CodeLength } || code.Any(value => !CodeAlphabet.Contains(value)))
+        if (code is not { Length: LobbyCode.Length } || code.Any(value => !LobbyCode.Alphabet.Contains(value)))
             throw new LobbyRequestException(400, "Enter the six-character lobby code.");
 
         lock (gate)

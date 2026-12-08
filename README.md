@@ -64,7 +64,8 @@ build to `dist/CloudberryKingdom` inside the worktree. Use
 `pwsh build/build_release.ps1 -SkipContent` to reuse existing compiled assets.
 Open `Start-CloudberryKingdom.cmd` for a windowed launch with startup logs,
 or `Start-CloudberryKingdom-Fullscreen.cmd` for fullscreen. You can also
-change fullscreen in the game's Options menu.
+change fullscreen in the game's Options menu. On ultrawide displays, the
+game keeps a centered 16:9 play area with side bars.
 
 ### Build on macOS
 
@@ -99,6 +100,8 @@ cp -R /path/to/BuiltContent/. dist/linux-x64/Content/
 
 The preview shows Xbox, PlayStation, or Nintendo Switch prompts for the
 active controller. The bottom face button displays **B** on Switch Pro.
+In **Join by Code**, use the D-pad to cycle characters, the confirm button
+to add a character, and Start to join.
 
 On Windows, run `Start-Lobby-Server.cmd` for a same-PC test. For a Windows
 host and a second device on the LAN, run the following in PowerShell from
