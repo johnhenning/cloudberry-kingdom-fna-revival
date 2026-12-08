@@ -55,7 +55,7 @@ lobbies.MapPut("/{id:guid}/ready", (Guid id, HttpRequest request, SetLobbyReady 
     registry.Read(id, GetToken(request), ready.Ready));
 lobbies.MapPost("/{id:guid}/match", (Guid id, HttpRequest request, MatchSetup setup, LobbyRegistry registry) =>
     registry.Start(id, GetToken(request), setup));
-lobbies.MapPut("/{id:guid}/frame", (Guid id, HttpRequest request, FrameExchange input, LobbyRegistry registry) =>
+lobbies.MapPut("/{id:guid}/frames", (Guid id, HttpRequest request, FrameExchange input, LobbyRegistry registry) =>
     registry.Exchange(id, GetToken(request), input));
 lobbies.MapDelete("/{id:guid}/membership", (Guid id, HttpRequest request, LobbyRegistry registry) =>
 {

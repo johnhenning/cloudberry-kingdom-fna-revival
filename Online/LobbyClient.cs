@@ -69,8 +69,8 @@ public sealed class LobbyClient(HttpClient http)
     public Task<LobbyState> StartAsync(LobbyMembership member, MatchSetup setup, CancellationToken cancellationToken) =>
         ReadAsync<LobbyState>(HttpMethod.Post, $"{Lobbies}/{member.Lobby.Id}/match", setup, member.Token, cancellationToken);
 
-    public Task<MatchFrame> ExchangeAsync(LobbyMembership member, FrameExchange frame, CancellationToken cancellationToken) =>
-        ReadAsync<MatchFrame>(HttpMethod.Put, $"{Lobbies}/{member.Lobby.Id}/frame", frame, member.Token, cancellationToken);
+    public Task<FrameBatch> ExchangeAsync(LobbyMembership member, FrameExchange frame, CancellationToken cancellationToken) =>
+        ReadAsync<FrameBatch>(HttpMethod.Put, $"{Lobbies}/{member.Lobby.Id}/frames", frame, member.Token, cancellationToken);
 
     public async Task LeaveAsync(LobbyMembership member, CancellationToken cancellationToken)
     {

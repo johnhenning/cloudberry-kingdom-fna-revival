@@ -7,7 +7,13 @@ internal sealed class LobbyRegistry(TimeProvider clock)
 {
     private const int Capacity = 4;
     private const int MaxLobbies = 500;
+    private const int FrameHistory = 240;
+    private const int BatchSize = 12;
     private static readonly TimeSpan IdleTimeout = TimeSpan.FromSeconds(90);
+    private static readonly TimeSpan MatchPeerTimeout = TimeSpan.FromSeconds(3);
+    private static readonly TimeSpan InitialFrameWait = TimeSpan.FromSeconds(4);
+    private static readonly TimeSpan InputWait = TimeSpan.FromMilliseconds(30);
+    private static readonly TimeSpan RecentInputActivity = TimeSpan.FromMilliseconds(200);
 
     private readonly object gate = new();
     private readonly Dictionary<Guid, Room> rooms = new();
@@ -120,13 +126,15 @@ internal sealed class LobbyRegistry(TimeProvider clock)
                 : room.Mode != CoopMode.FreePlay || setup.LevelSeed is not { Length: > 0 and <= 2000 })
                 throw new LobbyRequestException(400, "Invalid game setup.");
 
-            member.LastSeen = now;
+            foreach (var player in players)
+                player.LastSeen = now;
+            room.MatchPlayers = Roster(room);
             room.Match = setup;
             return Snapshot(room, member);
         }
     }
 
-    public MatchFrame Exchange(Guid id, string token, FrameExchange input)
+    public FrameBatch Exchange(Guid id, string token, FrameExchange input)
     {
         lock (gate)
         {
@@ -134,36 +142,54 @@ internal sealed class LobbyRegistry(TimeProvider clock)
             var (room, member) = RequireMember(id, token, now);
             if (room.Match is null)
                 throw new LobbyRequestException(409, "That game has not started.");
-            if (input.Tick < member.Tick || input.Tick - member.Tick > 1)
+            if (input.Tick < member.Tick || input.Tick > member.SentThrough + 1)
                 throw new LobbyRequestException(409, "Input frame is out of sequence.");
-
-            if (input.Tick > member.Tick &&
-                (!room.Frames.TryGetValue(member.Tick, out var last) || !IsComplete(room, last)))
-                throw new LobbyRequestException(409, "The previous input frame is incomplete.");
+            if (input.Tick < room.NextTick - FrameHistory)
+                throw new LobbyRequestException(409, "That player has fallen behind the match.");
 
             member.Tick = input.Tick;
             member.LastSeen = now;
-            var oldest = room.Members.OfType<Member>().Min(player => player.Tick);
-            while (room.Frames.Count > 0 && room.Frames.First().Key < oldest)
-                room.Frames.Remove(room.Frames.First().Key);
-            if (!room.Frames.TryGetValue(input.Tick, out var frame))
+            // Keep the roster intact while the clients load the first level.
+            if (room.NextTick > 0)
+                ExpireMembers(room, now, MatchPeerTimeout);
+
+            if (input.Tick == room.NextTick)
             {
-                frame = new MatchInput?[Capacity];
-                room.Frames.Add(input.Tick, frame);
+                room.PendingSince ??= clock.GetTimestamp();
+                room.Pending[member.Slot] ??= input.Input;
+                TryCommitFrame(room, now);
             }
-            frame[member.Slot] ??= input.Input;
-            return new MatchFrame(IsComplete(room, frame)
-                ? frame.Select(value => value.GetValueOrDefault()).ToArray()
-                : null);
+
+            // A retry or late input can read the original result, but cannot change it.
+            var frames = new MatchFrame[Math.Min(BatchSize, room.NextTick - input.Tick)];
+            for (var index = 0; index < frames.Length; index++)
+                frames[index] = room.Frames[input.Tick + index];
+
+            member.SentThrough = Math.Max(member.SentThrough, input.Tick + frames.Length - 1);
+            return new FrameBatch(frames);
         }
     }
 
-    private static bool IsComplete(Room room, MatchInput?[] frame)
+    private void TryCommitFrame(Room room, DateTimeOffset now)
     {
-        for (var slot = 0; slot < Capacity; slot++)
-            if (room.Members[slot] is not null && !frame[slot].HasValue)
-                return false;
-        return true;
+        var wait = room.NextTick == 0 ? InitialFrameWait : InputWait;
+        var waiting = room.Members.OfType<Member>().Any(player =>
+            !room.Pending[player.Slot].HasValue &&
+            (room.NextTick == 0 || now - player.LastSeen < RecentInputActivity));
+        if (waiting && clock.GetElapsedTime(room.PendingSince!.Value) < wait)
+            return;
+
+        int activeSlots = 0;
+        var inputs = new MatchInput[Capacity];
+        foreach (var player in room.Members.OfType<Member>())
+        {
+            activeSlots |= 1 << player.Slot;
+            inputs[player.Slot] = room.Pending[player.Slot].GetValueOrDefault();
+        }
+        room.Frames.Add(room.NextTick++, new MatchFrame(inputs, activeSlots));
+        room.Frames.Remove(room.NextTick - FrameHistory - 1);
+        Array.Clear(room.Pending);
+        room.PendingSince = null;
     }
 
     public void Leave(Guid id, string token)
@@ -171,10 +197,16 @@ internal sealed class LobbyRegistry(TimeProvider clock)
         lock (gate)
         {
             var (room, member) = RequireMember(id, token, clock.GetUtcNow());
-            if (member.Slot == 0 || room.Match is not null)
+            if (room.Match is null && member.Slot == 0)
+            {
                 Remove(room);
-            else
-                room.Members[member.Slot] = null;
+                return;
+            }
+
+            room.Members[member.Slot] = null;
+            room.Pending[member.Slot] = null;
+            if (Array.TrueForAll(room.Members, player => player is null))
+                Remove(room);
         }
     }
 
@@ -218,22 +250,34 @@ internal sealed class LobbyRegistry(TimeProvider clock)
 
     private static LobbyState Snapshot(Room room, Member member) => new(
         room.Id, room.Visibility, member.Slot == 0 ? room.Code : null, Capacity,
-        room.Members.OfType<Member>().Select(player => new LobbyPlayer(player.Slot, player.Name, player.Ready)).ToArray(),
-        room.Mode, room.Match);
+        room.MatchPlayers ?? Roster(room), room.Mode, room.Match);
+
+    private static LobbyPlayer[] Roster(Room room) =>
+        room.Members.OfType<Member>().Select(player => new LobbyPlayer(player.Slot, player.Name, player.Ready)).ToArray();
 
     private void Prune(DateTimeOffset now)
     {
         foreach (var room in rooms.Values)
         {
-            if (now - room.Members[0]!.LastSeen >= IdleTimeout ||
-                (room.Match is not null && room.Members.OfType<Member>().Any(player => now - player.LastSeen >= IdleTimeout)))
+            if (room.Match is null && now - room.Members[0]!.LastSeen >= IdleTimeout)
             {
                 Remove(room);
                 continue;
             }
-            for (var slot = 1; slot < room.Members.Length; slot++)
-                if (room.Members[slot] is { } guest && now - guest.LastSeen >= IdleTimeout)
-                    room.Members[slot] = null;
+            ExpireMembers(room, now, IdleTimeout);
+            if (Array.TrueForAll(room.Members, player => player is null))
+                Remove(room);
+        }
+    }
+
+    private static void ExpireMembers(Room room, DateTimeOffset now, TimeSpan timeout)
+    {
+        for (var slot = 0; slot < room.Members.Length; slot++)
+        {
+            if (room.Members[slot] is not { } player || now - player.LastSeen < timeout)
+                continue;
+            room.Members[slot] = null;
+            room.Pending[slot] = null;
         }
     }
 
@@ -247,7 +291,12 @@ internal sealed class LobbyRegistry(TimeProvider clock)
     {
         public CoopMode? Mode { get; } = mode;
         public MatchSetup? Match { get; set; }
-        public SortedDictionary<int, MatchInput?[]> Frames { get; } = new();
+        // Clients may start at different times and must build the same initial level and roster.
+        public LobbyPlayer[]? MatchPlayers { get; set; }
+        public Dictionary<int, MatchFrame> Frames { get; } = new();
+        public MatchInput?[] Pending { get; } = new MatchInput?[Capacity];
+        public long? PendingSince { get; set; }
+        public int NextTick { get; set; }
         public Guid Id { get; } = id;
         public LobbyVisibility Visibility { get; } = visibility;
         public string Code { get; } = code;
@@ -261,6 +310,7 @@ internal sealed class LobbyRegistry(TimeProvider clock)
         public string Token { get; } = RandomNumberGenerator.GetHexString(64);
         public bool Ready { get; set; }
         public int Tick { get; set; }
+        public int SentThrough { get; set; } = -1;
         public DateTimeOffset LastSeen { get; set; } = lastSeen;
     }
 }

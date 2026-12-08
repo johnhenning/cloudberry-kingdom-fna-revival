@@ -4,6 +4,7 @@ from pathlib import Path
 import queue
 import subprocess
 import threading
+import time
 import unittest
 from urllib.error import HTTPError
 from urllib.request import Request, urlopen
@@ -176,18 +177,74 @@ class LobbyServiceTests(unittest.TestCase):
                 self.assertNotIn(room_id, [listing["id"] for listing in self.request("GET")])
                 self.request("POST", "/join", {"name": "Late", "code": code, "mode": mode}, expected=409)
 
-                def frame(member, tick, x, expected=200):
-                    return self.request("PUT", room + "/frame", {
-                        "tick": tick, "input": {"x": x, "y": 0, "buttons": 1},
-                    }, member["token"], expected=expected)
-
-                self.assertIsNone(frame(host, 0, 100)["inputs"])
-                frame(host, 1, 189, expected=409)
-                self.assertEqual([pad["x"] for pad in frame(guest, 0, -400)["inputs"]], [100, -400, 0, 0])
-                self.assertIsNone(frame(guest, 1, 90)["inputs"])
-                self.assertEqual([pad["x"] for pad in frame(host, 0, 0)["inputs"]], [100, -400, 0, 0])
-                self.assertEqual([pad["x"] for pad in frame(host, 1, 80)["inputs"]], [80, 90, 0, 0])
-                self.assertEqual([pad["x"] for pad in frame(guest, 1, 0)["inputs"]], [80, 90, 0, 0])
-                frame(host, 0, 0, expected=409)
+                self.assertEqual(self.frame(room, host, 0, 100), [])
+                self.frame(room, host, 1, 189, expected=409)
+                agreed, = self.frame(room, guest, 0, -400)
+                self.assertEqual([pad["x"] for pad in agreed["inputs"]], [100, -400, 0, 0])
+                self.assertEqual(agreed["activeSlots"], 3)
+                self.assertEqual(self.frame(room, host, 0, 0), [agreed])
                 self.request("DELETE", room + "/membership", token=guest["token"], expected=204)
-                frame(host, 2, 0, expected=404)
+                next_frame, = self.frame(room, host, 1, 80)
+                self.assertEqual(next_frame["activeSlots"], 1)
+                self.assertEqual([pad["x"] for pad in next_frame["inputs"]], [80, 0, 0, 0])
+                self.assertEqual(self.frame(room, host, 1, 99), [next_frame])
+                self.frame(room, guest, 1, 0, expected=403)
+                self.frame(room, host, 0, 0, expected=409)
+                self.request("DELETE", room + "/membership", token=host["token"], expected=204)
+                self.request("GET", room, token=host["token"], expected=404)
+
+    def frame(self, room, member, tick, x, expected=200):
+        result = self.request("PUT", room + "/frames", {
+            "tick": tick, "input": {"x": x, "y": 0, "buttons": 1},
+        }, member["token"], expected=expected)
+        return result["frames"] if expected == 200 else result
+
+    def start_private_match(self):
+        host = self.request("POST", body={"name": "Host", "visibility": 0, "mode": 1})
+        lobby = host["lobby"]
+        room = "/" + lobby["id"]
+        guest = self.request("POST", "/join", {"name": "Guest", "code": lobby["joinCode"], "mode": 1})
+        for member in [host, guest]:
+            self.request("PUT", room + "/ready", {"ready": True}, member["token"])
+        self.request("POST", room + "/match", {"storyLevel": 7, "levelSeed": None}, host["token"])
+        self.frame(room, host, 0, 200)
+        self.frame(room, guest, 0, 400)
+        self.frame(room, host, 0, 0)
+        return room, host, guest
+
+    def test_late_peer_can_catch_up_without_changing_agreed_inputs(self):
+        room, host, guest = self.start_private_match()
+        self.frame(room, host, 1, 900)
+        time.sleep(0.06)
+        first, = self.frame(room, host, 1, 0)
+        # Keep submitting host input while the guest misses several frames.
+        time.sleep(0.20)
+        second, = self.frame(room, host, 2, 1100)
+        self.assertEqual([pad["x"] for pad in first["inputs"]], [900, 0, 0, 0])
+        self.assertEqual(first["activeSlots"], 3)
+        self.assertEqual(self.frame(room, guest, 1, -900), [first, second])
+        self.frame(room, guest, 3, -1200)
+        next_frame, = self.frame(room, host, 3, 1200)
+        self.assertEqual([pad["x"] for pad in next_frame["inputs"]], [1200, -1200, 0, 0])
+        self.assertEqual(self.frame(room, guest, 3, 0), [next_frame])
+        for member in [host, guest]:
+            self.request("DELETE", room + "/membership", token=member["token"], expected=204)
+
+    def test_match_continues_when_the_lobby_creator_times_out(self):
+        room, host, guest = self.start_private_match()
+        before = time.monotonic()
+        frames = self.frame(room, guest, 1, 500)
+        while not frames and time.monotonic() - before < 1:
+            time.sleep(0.01)
+            frames = self.frame(room, guest, 1, 500)
+        first, = frames
+        self.assertEqual(first["activeSlots"], 3)
+        self.assertEqual([pad["x"] for pad in first["inputs"]], [0, 500, 0, 0])
+        time.sleep(3.1)
+        next_frame, = self.frame(room, guest, 2, 700)
+        self.assertEqual(next_frame["activeSlots"], 2)
+        self.assertEqual([pad["x"] for pad in next_frame["inputs"]], [0, 700, 0, 0])
+        self.frame(room, host, 1, 0, expected=403)
+        snapshot = self.request("GET", room, token=guest["token"])
+        self.assertEqual([player["slot"] for player in snapshot["players"]], [0, 1])
+        self.request("DELETE", room + "/membership", token=guest["token"], expected=204)

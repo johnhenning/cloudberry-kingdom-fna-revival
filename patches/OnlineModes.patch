@@ -189,7 +189,7 @@ index ce338f6..4282f6e 100644
  
          public override void OnAdd()
 diff --git a/Game/MainClass/CloudberryKingdom.cs b/Game/MainClass/CloudberryKingdom.cs
-index f0dc70c..6ddc42d 100644
+index f0dc70c..39a24e9 100644
 --- a/Game/MainClass/CloudberryKingdom.cs
 +++ b/Game/MainClass/CloudberryKingdom.cs
 @@ -53,7 +53,13 @@ namespace CloudberryKingdom
@@ -293,21 +293,28 @@ index f0dc70c..6ddc42d 100644
              if (MousePointer == null) return;
  
              Vector2 Pos = Tools.MouseWorldPos();
-@@ -1548,6 +1573,13 @@ namespace CloudberryKingdom
+@@ -1548,6 +1573,20 @@ namespace CloudberryKingdom
              else if (Tools.PhsxSpeed == 2) Reps = 2;
              else if (Tools.PhsxSpeed == 3) Reps = 4;
  
 +#if SDL2 && NET10_0
-+            if (!OnlineMatch.AllowStep())
-+                return;
 +            if (OnlineMatch.IsPlaying)
-+                Reps = 1;
++            {
++                for (int step = 0; step < OnlineMatch.StepsPerDraw && OnlineMatch.AllowStep(); step++)
++                {
++                    PhsxCount++;
++                    PhsxStep();
++                    if (!OnlineMatch.HasBufferedFrames)
++                        break;
++                }
++                return;
++            }
 +#endif
 +
              // Do the phsx
              for (int i = 0; i < Reps; i++)
              {
-@@ -1740,10 +1772,21 @@ namespace CloudberryKingdom
+@@ -1740,10 +1779,21 @@ namespace CloudberryKingdom
              }
              else
              {

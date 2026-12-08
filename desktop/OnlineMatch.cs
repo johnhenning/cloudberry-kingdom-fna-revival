@@ -1,4 +1,5 @@
 using System;
+using System.Collections.Generic;
 using System.Net.Http;
 using System.Threading;
 using System.Threading.Tasks;
@@ -11,10 +12,13 @@ namespace CloudberryKingdom
 {
     internal sealed class OnlineMatch
     {
-        private static readonly TimeSpan FrameTimeout = TimeSpan.FromSeconds(20);
+        private static readonly TimeSpan InitialFrameTimeout = TimeSpan.FromSeconds(6);
+        private static readonly TimeSpan FrameTimeout = TimeSpan.FromSeconds(2);
         private static OnlineMatch current;
         internal static OnlineLobbyMenu Configuring;
         internal static bool IsPlaying => current != null;
+        internal static bool HasBufferedFrames => current?.buffered.Count > 0;
+        internal const int StepsPerDraw = 3;
 
         private readonly LobbyClient client;
         private readonly HttpClient http;
@@ -23,7 +27,10 @@ namespace CloudberryKingdom
         private readonly Action<string> onReturn;
         private readonly PlayerData[] localPlayers;
         private readonly CancellationTokenSource lifetime = new CancellationTokenSource();
-        private Task<MatchInput[]> exchange;
+        private readonly Queue<MatchFrame> buffered = new Queue<MatchFrame>();
+        private Task<MatchFrame[]> exchange;
+        private int activeSlots;
+        private bool solo;
         private int tick;
         private bool enteredGame;
 
@@ -50,6 +57,8 @@ namespace CloudberryKingdom
                     var player = new PlayerData();
                     player.Init(slot);
                     player.Exists = member != null;
+                    if (player.Exists)
+                        match.activeSlots |= 1 << slot;
                     player.StoredName = member?.Name ?? "";
                     players[slot] = player;
                 }
@@ -88,7 +97,7 @@ namespace CloudberryKingdom
                 world.BackgroundPhsx();
                 return false;
             }
-            if (Tools.ShowLoadingScreen ||
+            if (Tools.CurGameData.Loading || Tools.ShowLoadingScreen ||
                 Tools.WorldMap is StringWorldGameData { WaitingForOnlineLevel: true })
                 return false;
 
@@ -98,43 +107,116 @@ namespace CloudberryKingdom
         private bool ApplyFrame()
         {
             var local = CloudberryKingdomGame.WindowInFocus ? SampleInput() : default;
-            exchange ??= WaitForFrame(new FrameExchange(tick, local));
-            if (!exchange.IsCompleted)
-                return false;
+            if (solo)
+                return ApplySoloInput(local);
 
-            MatchInput[] inputs;
-            try
+            if (buffered.Count == 0)
             {
-                inputs = exchange.GetAwaiter().GetResult();
-            }
-            catch (Exception error)
-            {
-                Tools.Log(error.ToString());
-                End("The online session ended.");
-                return false;
+                exchange ??= WaitForFrames(new FrameExchange(tick, local));
+                if (!exchange.IsCompleted)
+                    return false;
+                try
+                {
+                    foreach (var frame in exchange.GetAwaiter().GetResult())
+                        buffered.Enqueue(frame);
+                    exchange = null;
+                }
+                catch (Exception error) when (error is LobbyServiceException or HttpRequestException
+                    or OperationCanceledException or System.Text.Json.JsonException)
+                {
+                    Tools.Log(error.ToString());
+                    ContinueSolo();
+                    return ApplySoloInput(local);
+                }
             }
 
+            var next = buffered.Dequeue();
             tick++;
-            exchange = WaitForFrame(new FrameExchange(tick, local));
+            if (buffered.Count == 0)
+                exchange = WaitForFrames(new FrameExchange(tick, local));
+            var disconnected = UpdateRoster(next.ActiveSlots);
+            if (disconnected != null)
+                ShowNotice(disconnected);
+            ClearNativeInput();
+            foreach (var player in membership.Lobby.Players)
+                if ((activeSlots & (1 << player.Slot)) != 0)
+                    CoreGamepad.SetOnlineState(player.Slot, ToGamePad(next.Inputs[player.Slot]));
+            return true;
+        }
+
+        private string UpdateRoster(int nextSlots)
+        {
+            var removed = activeSlots & ~nextSlots;
+            activeSlots = nextSlots;
+            if (removed == 0)
+                return null;
+
+            string notice = null;
+            foreach (var player in membership.Lobby.Players)
+            {
+                if ((removed & (1 << player.Slot)) == 0)
+                    continue;
+                if (Tools.CurGameData is ActionGameData)
+                    PlayerManager.Get(player.Slot).Exists = PlayerManager.Get(player.Slot).IsAlive = false;
+                else
+                    Tools.CurGameData.RemovePlayer(player.Slot);
+                notice = notice == null ? player.Name + " disconnected" : "Players disconnected";
+            }
+            return notice;
+        }
+
+        private void ContinueSolo()
+        {
+            solo = true;
+            CloseConnection();
+            UpdateRoster(1 << membership.Slot);
+            ShowNotice("Connection lost. Continuing solo.");
+        }
+
+        private bool ApplySoloInput(MatchInput local)
+        {
+            ClearNativeInput();
+            CoreGamepad.SetOnlineState(membership.Slot, ToGamePad(local));
+            return true;
+        }
+
+        private static void ClearNativeInput()
+        {
             Tools.Keyboard = Tools.PrevKeyboard = new KeyboardState();
             Tools.Mouse = Tools.PrevMouse = new MouseState();
             ButtonCheck.MouseInUse = false;
             CoreGamepad.Clear();
-            foreach (var player in membership.Lobby.Players)
-                CoreGamepad.SetOnlineState(player.Slot, ToGamePad(inputs[player.Slot]));
-            return true;
         }
 
-        private async Task<MatchInput[]> WaitForFrame(FrameExchange frame)
+        private static void ShowNotice(string message)
+        {
+            var game = Tools.CurGameData;
+            var text = new GUI_Text(message, new Vector2(0, 715), true, Resources.LilFont)
+            {
+                FixedToCamera = true,
+                PauseOnPause = false
+            };
+            game.AddGameObject(text);
+            game.WaitThenDo(180, text.Release);
+        }
+
+        private async Task<MatchFrame[]> WaitForFrames(FrameExchange frame)
         {
             using var timeout = CancellationTokenSource.CreateLinkedTokenSource(lifetime.Token);
-            timeout.CancelAfter(FrameTimeout);
+            timeout.CancelAfter(frame.Tick == 0 ? InitialFrameTimeout : FrameTimeout);
             while (true)
             {
-                var result = await client.ExchangeAsync(membership, frame, timeout.Token).ConfigureAwait(false);
-                if (result.Inputs != null)
-                    return result.Inputs;
-                await Task.Delay(5, timeout.Token).ConfigureAwait(false);
+                try
+                {
+                    var result = await client.ExchangeAsync(membership, frame, timeout.Token).ConfigureAwait(false);
+                    if (result.Frames.Length > 0)
+                        return result.Frames;
+                    await Task.Delay(5, timeout.Token).ConfigureAwait(false);
+                }
+                catch (HttpRequestException)
+                {
+                    await Task.Delay(75, timeout.Token).ConfigureAwait(false);
+                }
             }
         }
 
@@ -155,7 +237,7 @@ namespace CloudberryKingdom
             if (pad.IsButtonDown(Buttons.DPadRight)) direction.X = 1;
             if (pad.IsButtonDown(Buttons.DPadDown)) direction.Y = -1;
             if (pad.IsButtonDown(Buttons.DPadUp)) direction.Y = 1;
-            var keyboard = Tools.Keyboard;
+            var keyboard = Keyboard.GetState();
             if (keyboard.IsKeyDown(Keys.Left) || keyboard.IsKeyDown(ButtonCheck.Left_Secondary)) direction.X = -1;
             if (keyboard.IsKeyDown(Keys.Right) || keyboard.IsKeyDown(ButtonCheck.Right_Secondary)) direction.X = 1;
             if (keyboard.IsKeyDown(Keys.Down) || keyboard.IsKeyDown(ButtonCheck.Down_Secondary)) direction.Y = -1;
@@ -176,7 +258,7 @@ namespace CloudberryKingdom
 
         private static GamePadState ToGamePad(MatchInput input)
         {
-            var buttons = new System.Collections.Generic.List<Buttons>();
+            var buttons = new List<Buttons>();
             for (int index = 0; index < NetworkButtons.Length; index++)
                 if ((input.Buttons & (1 << index)) != 0)
                     buttons.Add(NetworkButtons[index]);
@@ -185,9 +267,8 @@ namespace CloudberryKingdom
 
         private void End(string error)
         {
-            lifetime.Cancel();
-            lifetime.Dispose();
-            _ = LeaveAsync();
+            if (!solo)
+                CloseConnection();
             if (error != null && Tools.CurGameData != parent)
             {
                 var game = Tools.CurGameData;
@@ -200,6 +281,13 @@ namespace CloudberryKingdom
             CoreGamepad.Clear();
             CoreGamepad.Update_EndOfStep();
             onReturn(error);
+        }
+
+        private void CloseConnection()
+        {
+            lifetime.Cancel();
+            lifetime.Dispose();
+            _ = LeaveAsync();
         }
 
         private async Task LeaveAsync()

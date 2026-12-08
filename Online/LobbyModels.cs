@@ -54,4 +54,6 @@ public readonly record struct MatchInput(short X, short Y, byte Buttons);
 
 public sealed record FrameExchange(int Tick, MatchInput Input);
 
-public sealed record MatchFrame(MatchInput[]? Inputs);
+public sealed record MatchFrame(MatchInput[] Inputs, int ActiveSlots);
+
+public sealed record FrameBatch(MatchFrame[] Frames);
